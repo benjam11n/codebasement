@@ -24,6 +24,7 @@ jobs:
       - run: npm ci
         working-directory: web
       - name: Install Blood 0.0.19 and wasm-ld
+        timeout-minutes: 10
         env:
           FILE: blood-0.0.19-linux-x86_64.tar.gz
           SUM: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
