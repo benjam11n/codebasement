@@ -17,7 +17,7 @@ const FOOT: i32 = 15
 pub fn pix(v: f32) -> i32 { std.f32.floor(v / GRAIN + 0.5).to_i32() }
 
 /// Syntax colours, as in an editor.
-pub fn paint_of(h: Hue) -> u32 {
+pub fn paint_of(h: codemap.Hue) -> u32 {
     match h {
         .Name => BONE, .Keyword => PINK, .Text => MINT, .Number => AMBER, .Note => GREY, .Call => AQUA, .Mark => DUST
     }
@@ -76,7 +76,7 @@ const PLUMBING: [str; 12] = [
     "stream", "Stream"
 ]
 
-pub fn Survey.style(s: Survey) -> Style {
+pub fn project_style(s: codemap.Survey) -> Style {
     let a: u64 = 0
     let b: u64 = 0
     for k in s.blocks {
@@ -377,7 +377,7 @@ fn Painter.rock(mut c: Painter, r: Run, q: Rock) {
     fill(mut c.sheet, c.size, x + 2, y + 2, w - 4, h - face - 3, look.mortar, 1.0)
     for i in 0..((h - face - 4) / 2).to_u64() {
         let l = r.survey.files[file].line((q.row + i) % n)
-        for t in tokens(l) {
+        for t in codemap.tokens(l) {
             for k in t.from..t.to {
                 if l[k] > ' ' && k.to_i32() + 3 < w - 2 {
                     dot(mut c.sheet, c.size, x + 3 + k.to_i32(), y + 3 + i.to_i32() * 2, paint_of(t.hue))

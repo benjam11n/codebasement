@@ -106,11 +106,13 @@ pub fn script_safe(text: str) -> str {
     out
 }
 
-/// Splits `FOLDER=NAME=NOTE` into its parts. The name defaults to the folder's name, the note to nothing.
+/// Splits `FOLDER=NAME=NOTE` into its parts. The name defaults to the first folder's name, the note to nothing.
 pub fn parse_arg(arg: str) -> (str, str, str) {
     let parts: Vec<str> = []
     for part in arg.split("=") { parts.push(part.clone()) }
-    let name = if parts.len() > 1 && parts[1].len() > 0 { parts[1].clone() } else { folder_name(parts[0]) }
+    let first = ""
+    for folder in parts[0].split("+") { first = folder.clone(); break }
+    let name = if parts.len() > 1 && parts[1].len() > 0 { parts[1].clone() } else { folder_name(first) }
     let note = if parts.len() > 2 { std.text.join(parts.slice(2, parts.len()), "=") } else { "" }
     (parts[0].clone(), name, note)
 }
@@ -120,21 +122,24 @@ priv fn gzip_base64(bytes: [u8]) -> str { std.enc.base64_str(std.compress.gzip.c
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     let args = std.os.args()
     if args.len() < 2 {
-        std.sys.Stdio.eprintln("usage: codebasement OUT.html FOLDER[=NAME[=NOTE]] ...")
+        std.sys.Stdio.eprintln("usage: codebasement OUT.html FOLDER[+FOLDER...][=NAME[=NOTE]] ...")
         return 2
     }
     let projects = ""
     let licenses = license(".", "CODEBASEMENT")
     for i in 1..args.len() {
         let (dir, name, note) = parse_arg(args[i])
+        let dirs: Vec<str> = []
+        for part in dir.split("+") { dirs.push(part.clone()) }
         let code = ""
         let files: u64 = 0
-        collect(dir, "", mut code, mut files)
+        // One folder is the project's root. Several keep their names, so their paths stay apart.
+        for d in dirs { collect(d, if dirs.len() > 1 { folder_name(d) } else { "" }, mut code, mut files) }
         if files == 0 {
             std.sys.Stdio.eprintln("no code found in $dir")
             return 1
         }
-        licenses.push(license(dir, name))
+        licenses.push(license(dirs[0], name))
         let data = gzip_base64(std.bytes.of_str(code).view_of())
         projects.push("{ name: '${script_safe(name)}', note: '${script_safe(note)}', data: '$data' },\n")
         std.sys.Stdio.eprintln("$name: $files files")

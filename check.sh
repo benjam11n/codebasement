@@ -13,7 +13,7 @@ step "Blood: lint and dead code"
 "$BLOOD" lint --json | grep -q '"warnings":0,' || { "$BLOOD" lint; exit 1; }
 "$BLOOD" lint --dead | grep '^total: 0 dead'
 step "Blood: lines at most 120 characters"
-if LC_ALL=C.UTF-8 grep -nE '^.{121,}' game/*.blood pack/*.blood; then exit 1; fi
+if LC_ALL=C.UTF-8 grep -rnE --include='*.blood' '^.{121,}' codemap game pack; then exit 1; fi
 step "Blood: tests"
 "$BLOOD" test
 step "TypeScript: types, lint and formatting"

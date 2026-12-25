@@ -39,7 +39,8 @@ pub struct Gift {
 /// A character lying on the floor or still falling. `z` is its height.
 @derive(Copy)
 pub struct Fleck {
-    pub x: f32, pub y: f32, pub z: f32, pub vx: f32, pub vy: f32, pub vz: f32, pub ch: u8, pub hue: Hue, pub rest: bool
+    pub x: f32, pub y: f32, pub z: f32, pub vx: f32, pub vy: f32, pub vz: f32,
+    pub ch: u8, pub hue: codemap.Hue, pub rest: bool
 }
 
 @derive(Copy)
@@ -58,7 +59,9 @@ pub struct Puff { pub x: f32, pub y: f32, pub r: f32, pub age: f32, pub colour: 
 pub struct Pip { pub x: f32, pub y: f32, pub n: u32, pub age: f32, pub crit: bool }
 
 pub struct Run {
-    pub survey: Survey
+    pub survey: codemap.Survey
+    /// Metrics and monster kind of each block in `survey`.
+    pub traits: Vec<Traits>
     pub floor: Floor
     /// All floors. The current floor's slot is empty, since it was moved into `floor`.
     pub floors: Vec<Floor>
@@ -162,20 +165,22 @@ pub struct Run {
 }
 
 pub fn Run.new(source: [u8], name: str, seed: u64) -> Run {
-    let survey = Survey.read(source)
-    let shelf = survey.shelf()
-    let style = survey.style()
-    let r = Run.blank(move survey, move shelf, style, name.clone(), HEROES[0], .Senior, seed)
+    let survey = codemap.Survey.read(source)
+    let traits = assign_traits(survey)
+    let shelf = shelf(survey)
+    let style = project_style(survey)
+    let r = Run.blank(move survey, move traits, move shelf, style, name.clone(), HEROES[0], .Senior, seed)
     r.begin(seed, HEROES[0], .Senior)
     r
 }
 
 /// An empty run.
 priv fn Run.blank(
-    move survey: Survey, move shelf: Vec<Loot>, style: Style, move name: str, hero: Hero, level: Level, seed: u64
+    move survey: codemap.Survey, move traits: Vec<Traits>, move shelf: Vec<Loot>, style: Style, move name: str,
+    hero: Hero, level: Level, seed: u64
 ) -> Run {
     Run {
-        survey, floor: no_floor(), floors: [], depth: 0, empty: true, name, shelf, owned: [], gives: [],
+        survey, traits, floor: no_floor(), floors: [], depth: 0, empty: true, name, shelf, owned: [], gives: [],
         kit: Kit.of(hero, []), hero, level
         tool: hero.tool, charge: hero.tool.needs(), me: fresh_player(hero, level), room: 0, beasts: [], later: [],
         boss: .None, darts: [], flecks: [], sparks: [], rings: [], puffs: [], pips: [], stains: [], gifts: []
@@ -204,15 +209,15 @@ priv fn fresh_player(h: Hero, l: Level) -> Player {
 /// change every time.
 pub fn Run.begin(mut r: Run, seed: u64, hero: Hero, level: Level) {
     let next = Run.blank(
-        std.mem.replace(mut r.survey, Survey.none()), std.mem.replace(mut r.shelf, []), r.style, r.name.clone(), hero,
-        level, seed
+        std.mem.replace(mut r.survey, codemap.Survey.none()), std.mem.replace(mut r.traits, []),
+        std.mem.replace(mut r.shelf, []), r.style, r.name.clone(), hero, level, seed
     )
     // Room pictures stay cached while this is unchanged, and a held key must not count as a new press.
     next.moves = r.moves
     next.was = r.was
     next.pad = r.pad
     r = move next
-    r.floors = plan(r.survey, level, mut r.dice)
+    r.floors = plan(r.survey, r.traits, level, mut r.dice)
     r.empty = r.floors.is_empty()
     if r.empty { return }
     std.mem.swap(mut r.floor, mut r.floors[0])

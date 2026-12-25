@@ -27,4 +27,6 @@ test "parses FOLDER=NAME=NOTE" {
     assert dir == "./my/thing" && name == "thing" && note == ""
     let (dir2, name2, note2) = parse_arg("a/b=Name=x=y is it")
     assert dir2 == "a/b" && name2 == "Name" && note2 == "x=y is it"
+    let (dir3, name3, _) = parse_arg("game+codemap")
+    assert dir3 == "game+codemap" && name3 == "game"
 }

@@ -291,9 +291,9 @@ fn Painter.versus(mut c: Painter, r: Run) {
     let more = (name.len() - 1).to_i32() * 17
     for i in 0..name.len() { shout_mid(mut c.page, c.size, x, 142 - more / 3 + i.to_i32() * 17, name[i], SNOW) }
     let why = match b.form {
-        .Giant => "${b.traits.lines} lines long",
-        .Worm => (if b.traits.loops > 1 { "${b.traits.loops} loops" } else { "goes in circles" }),
-        .Eye => (if b.traits.ifs > 1 { "${b.traits.ifs} ifs" } else { "sees everything" })
+        .Giant => "${b.traits.code.lines} lines long",
+        .Worm => (if b.traits.code.loops > 1 { "${b.traits.code.loops} loops" } else { "goes in circles" }),
+        .Eye => (if b.traits.code.branches > 1 { "${b.traits.code.branches} ifs" } else { "sees everything" })
     }
     tell_mid(mut c.page, c.size, x, 166 + more / 2, why, INK)
     if t > 0.45 { banner(mut c.page, c.size, 194, 74, "VS", SUN, if t < 0.52 { 7 } else { 5 }) }

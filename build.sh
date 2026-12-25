@@ -12,5 +12,5 @@ npm --prefix web run -s build
 "$BLOOD" build game --cdylib --opt 3 --target wasm32-unknown-unknown -o web/build/game.wasm
 "$BLOOD" build pack -o codebasement
 ./codebasement codebasement.html "samples/excalidraw=Excalidraw=a whiteboard, in TypeScript" \
-  "samples/bpip=bpip=installs Python packages, in Blood" "game=This game=what you are playing, in Blood"
+  "samples/bpip=bpip=installs Python packages, in Blood" "game+codemap=This game=what you are playing, in Blood"
 chmod 644 codebasement.html

@@ -112,7 +112,7 @@ priv fn App.look_ahead(mut a: App) {
     a.next = a.seed
     a.ahead = []
     let dice = Dice.new(a.next)
-    let floors = plan(a.run.survey, LEVELS[a.level], mut dice)
+    let floors = plan(a.run.survey, a.run.traits, LEVELS[a.level], mut dice)
     for i in 0..floors.len() {
         // One monster per room, preferring kinds not shown yet.
         let breeds: Vec<Breed> = []
@@ -120,7 +120,7 @@ priv fn App.look_ahead(mut a: App) {
         for q in floors[i].chambers {
             if q.role is .Boss | .Start { continue }
             for p in q.picks {
-                let b = a.run.survey.traits(p).breed
+                let b = a.run.traits[p].breed
                 if !breeds.contains(b) { breeds.push(b); break }
                 if spare.len() < 4 { spare.push(b) }
             }

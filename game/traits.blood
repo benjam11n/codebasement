@@ -1,4 +1,4 @@
-/// Monster kinds, decided by what a function's code does.
+/// Monster kinds, decided by a function's code metrics.
 namespace codebasement
 
 /// The twenty monster kinds.
@@ -11,185 +11,24 @@ pub enum Breed {
 /// Field guide order: the most common kinds first.
 pub const BREEDS: [Breed; 20] = [
     Breed.Grunt, Breed.Spiker, Breed.Roller, Breed.Blinker, Breed.Warden, Breed.Splitter, Breed.Ghost, Breed.Sniper,
-    Breed.Brute, Breed.Listener
-    Breed.Logger, Breed.Timer, Breed.Thrower, Breed.Builder, Breed.Nested, Breed.Switcher, Breed.Helper, Breed.Copycat,
-    Breed.Getter, Breed.Regex
+    Breed.Brute, Breed.Listener, Breed.Logger, Breed.Timer, Breed.Thrower, Breed.Builder, Breed.Nested,
+    Breed.Switcher, Breed.Helper, Breed.Copycat, Breed.Getter, Breed.Regex,
 ]
 
+/// A block's metrics and the monster kind it was given.
 @derive(Copy)
-pub struct Traits {
-    pub lines: u64
-    /// Branches.
-    pub ifs: u64
-    pub loops: u64
-    /// Awaits.
-    pub waits: u64
-    /// Try blocks.
-    pub tries: u64
-    /// Recursive calls.
-    pub again: u64
-    /// Event listeners.
-    pub ears: u64
-    /// Parameters.
-    pub args: u64
-    /// Mentions in other code.
-    pub uses: u64
-    /// Log calls.
-    pub logs: u64
-    /// Timers.
-    pub timers: u64
-    pub throws: u64
-    /// Constructor calls.
-    pub makes: u64
-    pub switches: u64
-    /// Maximum nesting depth.
-    pub deep: u64
-    pub regexes: u64
-    /// The name starts with "get" or similar.
-    pub gets: bool
-    /// Another function has the same structure.
-    pub twin: bool
-    /// Nothing uses it.
-    pub idle: bool
-    pub breed: Breed
-}
-
-const IFS: [str; 9] = ["if", "elif", "elsif", "case", "match", "switch", "when", "guard", "unless"]
-const LOOPS: [str; 7] = ["for", "while", "loop", "forEach", "map", "each", "reduce"]
-const WAITS: [str; 8] = ["async", "await", "spawn", "Promise", "then", "tasks", "goroutine", "yield"]
-const TRIES: [str; 3] = ["try", "rescue", "recover"]
-const EARS: [str; 14] = [
-    "addEventListener", "removeEventListener", "addListener", "subscribe", "unsubscribe", "observe", "MutationObserver",
-    "ResizeObserver", "IntersectionObserver", "useEffect", "watch", "listen", "onEvent", "signal"
-]
-const LOGS: [str; 14] = [
-    "console", "print", "println", "printf", "eprint", "eprintln", "Println", "Printf", "Fprintf", "logger", "logging",
-    "log", "puts", "echo"
-]
-const TIMERS: [str; 12] = [
-    "setTimeout", "setInterval", "clearTimeout", "requestAnimationFrame", "sleep", "debounce", "throttle", "delay",
-    "timeout", "timer", "Sleep", "deadline"
-]
-const THROWS: [str; 6] = ["throw", "raise", "panic", "fail", "reject", "abort"]
-const REGEXES: [str; 5] = ["RegExp", "Regex", "regex", "regexp", "re"]
-
-priv fn one_of(w: [u8], list: [str]) -> u64 {
-    for s in list { if same(w, s) { return 1 } }
-    0
-}
-
-/// The number of parameters: commas inside the first brackets, plus one.
-priv fn Survey.params(s: Survey, b: u64) -> u64 {
-    let file = s.blocks[b].file
-    let deep: u64 = 0
-    let n: u64 = 0
-    let any = false
-    for i in s.blocks[b].sign..std.num.min(s.blocks[b].sign + 16, s.blocks[b].to) {
-        for c in s.files[file].line(i) {
-            if c == '(' || c == '[' || c == '{' || c == '<' { deep += 1; continue }
-            if deep == 0 { continue }
-            if c == ')' || c == ']' || c == '}' || (c == '>' && deep > 1) {
-                deep -= 1
-                if deep == 0 { return if any { n + 1 } else { 0 } }
-                continue
-            }
-            if c > ' ' { any = true }
-            // Destructured props count as parameters.
-            if c == ',' && deep <= 2 { n += 1 }
-        }
-    }
-    if any { n + 1 } else { 0 }
-}
-
-/// Maximum nesting depth, measured in this file's indent unit.
-priv fn Survey.levels(s: Survey, b: u64) -> u64 {
-    let file = s.blocks[b].file
-    let base: u64 = 999
-    let most: u64 = 0
-    for i in s.blocks[b].sign..s.blocks[b].to {
-        if depth(s.files[file].line(i)) is .Some(d) { base = std.num.min(base, d); most = std.num.max(most, d) }
-    }
-    let unit: u64 = 99
-    for i in s.blocks[b].sign..s.blocks[b].to {
-        if depth(s.files[file].line(i)) is .Some(d) { if d > base + 1 { unit = std.num.min(unit, d - base) } }
-    }
-    if most <= base { 0 } else { (most - base) / unit }
-}
-
-priv fn Survey.measure(s: Survey, b: u64) -> Traits {
-    let q = Traits {
-        lines: s.blocks[b].lines(), ifs: 0, loops: 0, waits: 0, tries: 0, again: 0, ears: 0, args: s.params(b),
-        uses: s.blocks[b].uses, logs: 0, timers: 0, throws: 0, makes: 0, switches: 0
-        deep: s.levels(b), regexes: 0, gets: false, twin: s.blocks[b].copied, idle: false, breed: .Grunt
-    }
-    let own = short(s.blocks[b].name)
-    let file = s.blocks[b].file
-    for i in s.blocks[b].sign..s.blocks[b].to {
-        let l = s.files[file].line(i)
-        for t in tokens(l) {
-            if t.hue != Hue.Keyword && t.hue != Hue.Name && t.hue != Hue.Call { continue }
-            let w = l[t.from..t.to]
-            // Method calls are different: `text.match(...)` is not `match`.
-            let dotted = t.from > 0 && l[t.from - 1] == '.'
-            q.ifs += one_of(w, IFS)
-            q.loops += one_of(w, LOOPS)
-            q.waits += one_of(w, WAITS)
-            q.tries += one_of(w, TRIES)
-            q.ears += one_of(w, EARS)
-            q.timers += one_of(w, TIMERS)
-            if !dotted {
-                q.throws += one_of(w, THROWS)
-                if same(w, "switch") || same(w, "match") { q.switches += 1 }
-                if same(w, "new") { q.makes += 1 }
-            }
-            if same(w, "console") || t.hue == Hue.Call { q.logs += one_of(w, LOGS) }
-            if same(w, "re") {
-                if t.to < l.len() && l[t.to] == '.' && !dotted { q.regexes += 1 }
-            } else {
-                q.regexes += one_of(w, REGEXES)
-            }
-            if i > s.blocks[b].sign && own.len() > 1 && t.hue == Hue.Call && same(w, own) { q.again += 1 }
-        }
-        for k in 1..l.len() {
-            if l[k] == '/' && l[
-                k - 1
-            ] == '(' && k + 1 < l.len() && l[k + 1] > ' ' && l[k + 1] != '/' && l[k + 1] != '*' {
-                q.regexes += 1
-            }
-        }
-    }
-    if handles(own) { q.ears += 1 }
-    if called(own, ["create", "make", "build", "new", "generate"]) { q.makes += 1 }
-    q.gets = called(own, ["get", "find", "read", "load", "fetch", "pick", "query"])
-    q.idle = s.blocks[
-        b
-    ].uses == 0 && !s.blocks[b].special && s.blocks[b].name.len() >= 3 && s.blocks[b].kind == Kind.Call
-    q
-}
-
-/// Whether a name looks like an event handler, such as `onClick` or `handleDrop`.
-priv fn handles(name: str) -> bool { called(name, ["on", "handle"]) && name.len() > 4 }
-
-/// Whether a name starts with one of these words, followed by another word.
-priv fn called(name: str, words: [str]) -> bool {
-    for k in words {
-        if name.starts_with(k) && name.len() > k.len() {
-            let c = name.byte(k.len())
-            if (c >= 'A' && c <= 'Z') || c == '_' { return true }
-        }
-    }
-    false
-}
+pub struct Traits { pub code: codemap.Metrics, pub breed: Breed }
 
 /// Whether the code qualifies for this monster kind.
-pub fn Traits.fits(q: Traits, b: Breed) -> bool {
+pub fn Traits.fits(t: Traits, b: Breed) -> bool {
+    let q = t.code
     match b {
-        .Grunt => true, .Spiker => q.ifs >= 2, .Roller => q.loops > 0, .Blinker => q.waits > 0, .Warden => q.tries > 0,
-        .Splitter => q.again > 0, .Ghost => q.idle
-        .Sniper => q.args >= 3, .Brute => q.lines >= 60, .Listener => q.ears > 0, .Logger => q.logs > 0,
-        .Timer => q.timers > 0, .Thrower => q.throws > 0, .Builder => q.makes > 0
-        .Nested => q.deep >= 4, .Switcher => q.switches > 0, .Helper => q.uses >= 8, .Copycat => q.twin,
-        .Getter => q.gets, .Regex => q.regexes > 0
+        .Grunt => true, .Spiker => q.branches >= 2, .Roller => q.loops > 0, .Blinker => q.waits > 0,
+        .Warden => q.tries > 0, .Splitter => q.recursions > 0, .Ghost => q.unused, .Sniper => q.params >= 3,
+        .Brute => q.lines >= 60, .Listener => q.listeners > 0, .Logger => q.logs > 0, .Timer => q.timers > 0,
+        .Thrower => q.throws > 0, .Builder => q.constructions > 0, .Nested => q.nesting >= 4,
+        .Switcher => q.switches > 0, .Helper => q.uses >= 8, .Copycat => q.copied, .Getter => q.getter,
+        .Regex => q.regexes > 0
     }
 }
 
@@ -202,26 +41,25 @@ priv fn Breed.plain(b: Breed) -> f32 {
     }
 }
 
-/// Assigns every function a kind. A function that qualifies for several gets the kind the project has
-/// fewest of, so each project shows as many kinds as its code supports. The result is deterministic.
-fn Survey.sort(mut s: Survey) {
-    s.minds = []
-    for b in 0..s.blocks.len() { s.minds.push(s.measure(b)) }
+/// Measures every block and assigns every function a kind. A function that qualifies for several gets the
+/// kind the project has fewest of, so each project shows as many kinds as its code supports. The result is
+/// deterministic.
+pub fn assign_traits(s: codemap.Survey) -> Vec<Traits> {
+    let out: Vec<Traits> = []
+    for b in 0..s.blocks.len() { out.push(Traits { code: s.metrics(b), breed: .Grunt }) }
     let many: [f32; 20] = [1.0; 20]
     for b in 0..s.blocks.len() {
-        if s.blocks[b].kind != Kind.Call { continue }
-        let q = s.minds[b]
+        if s.blocks[b].kind != codemap.Kind.Call { continue }
         let least: f32 = 1.0e9
         let to: u64 = 0
         for i in 0..20u64 {
-            if q.fits(BREEDS[i]) { let v = many[i] * BREEDS[i].plain(); if v < least { least = v; to = i } }
+            if out[b].fits(BREEDS[i]) { let v = many[i] * BREEDS[i].plain(); if v < least { least = v; to = i } }
         }
         many[to] += 1.0
-        s.minds[b].breed = BREEDS[to]
+        out[b].breed = BREEDS[to]
     }
+    out
 }
-
-pub fn Survey.traits(s: Survey, b: u64) -> Traits { s.minds[b] }
 
 /// How much of a room's danger budget it uses.
 pub fn Traits.cost(q: Traits) -> f32 {
@@ -230,11 +68,11 @@ pub fn Traits.cost(q: Traits) -> f32 {
         .Spiker | .Roller | .Thrower | .Switcher => 8.0
         .Blinker | .Warden | .Sniper | .Regex => 9.0, .Splitter | .Nested | .Builder => 10.0, .Brute => 14.0
     }
-    own + std.f32.min(std.f32.sqrt(q.lines.to_f32()) * 0.5, 5.0)
+    own + std.f32.min(std.f32.sqrt(q.code.lines.to_f32()) * 0.5, 5.0)
 }
 
 /// Shots per burst.
-pub fn Traits.ways(q: Traits) -> u64 { std.num.clamp(q.ifs + 1, 4, 12) }
+pub fn Traits.ways(q: Traits) -> u64 { std.num.clamp(q.code.branches + 1, 4, 12) }
 
 pub fn Breed.name(b: Breed) -> str {
     match b {

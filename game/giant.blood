@@ -145,7 +145,7 @@ fn Run.run_giant(mut r: Run, mut b: Boss, dt: f32) -> u32 {
             crouch = 40.0 * k
             hands = [Point { x: b.x + 225.0 * k, y: b.y - 260.0 * k }, Point { x: b.x - 225.0 * k, y: b.y - 260.0 * k }]
             if b.t > 0.5 && b.drip < 2.0 && b.t > 0.5 + b.drip * 0.5 {
-                let n = std.num.clamp(7 + b.traits.ifs / 8, 8, 12)
+                let n = std.num.clamp(7 + b.traits.code.branches / 8, 8, 12)
                 let p = b.heart()
                 for i in 0..n {
                     r.fire(
@@ -238,9 +238,9 @@ fn Run.run_giant(mut r: Run, mut b: Boss, dt: f32) -> u32 {
 /// Picks the next action. The function's code decides which actions are available.
 fn Run.plot_giant(mut r: Run, mut b: Boss, d: f32) -> Deed {
     let can: Vec<Deed> = [Deed.Raise, Deed.Crouch, Deed.Hurl]
-    if b.traits.ifs > 0 { can.push(Deed.Burst) }
-    if b.traits.loops > 0 { can.push(Deed.Whirl) }
-    if b.traits.waits > 0 { can.push(Deed.Fade) }
+    if b.traits.code.branches > 0 { can.push(Deed.Burst) }
+    if b.traits.code.loops > 0 { can.push(Deed.Whirl) }
+    if b.traits.code.waits > 0 { can.push(Deed.Fade) }
     if r.beasts.len() < 2 && b.angry { can.push(Deed.Call) }
     let next = r.choose(mut b, can)
     // Too close for anything else.

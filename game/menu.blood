@@ -394,7 +394,7 @@ priv fn Painter.evidence(mut c: Painter, r: Run, b: u64, x: i32, y: i32, w: i32,
     }
     for i in 0..n {
         let l = r.survey.files[f].line(from + i)
-        for q in tokens(l) {
+        for q in codemap.tokens(l) {
             for k in q.from..q.to {
                 if k < shift || l[k] <= ' ' || (k - shift).to_i32() * 6 + 10 > w { continue }
                 letter(
@@ -449,7 +449,7 @@ fn Painter.ending(mut c: Painter, a: App) {
             } else if b == a.run.floor.boss {
                 "got you, all ${a.run.survey.blocks[b].lines()} lines of it"
             } else {
-                let q = a.run.survey.traits(b).breed
+                let q = a.run.traits[b].breed
                 "${q.name()}: ${q.habit()}"
             },
             DUST
@@ -468,7 +468,7 @@ fn Painter.ending(mut c: Painter, a: App) {
     if !won && b == a.run.floor.boss {
         effigy(mut c.page, c.size, a.run.form(), 40, 176, look.tx, look.ty, a.clock, blinks(a.clock, 0.0))
     } else if !won && a.run.bang.len() == 0 {
-        let q = a.run.survey.traits(b).breed
+        let q = a.run.traits[b].breed
         toy(mut c.page, c.size, q, 40, 176, 14, q.colour(), look)
     } else if won {
         figure(mut c.page, c.size, 40, 194, a.run.hero, 0.0, SNOW, 3)

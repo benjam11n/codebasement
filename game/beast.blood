@@ -3,7 +3,7 @@ namespace codebasement
 
 /// One character of a monster's body. `rank` sets when it falls off, from 0 (last) to 1 (first).
 @derive(Copy)
-pub struct Cell { pub x: f32, pub y: f32, pub ch: u8, pub hue: Hue, pub rank: f32 }
+pub struct Cell { pub x: f32, pub y: f32, pub ch: u8, pub hue: codemap.Hue, pub rank: f32 }
 
 /// A monster's attack cycle: rest, a visible warning, the attack, then an optional cooldown.
 @derive(Copy, Eq)
@@ -63,11 +63,11 @@ pub fn Beast.faces(b: Beast, x: f32, y: f32) -> bool {
 }
 
 /// Fills the body shape of a kind with the function's text, plus a few random lumps.
-pub fn flesh(s: Survey, b: u64, r: f32, breed: Breed) -> Vec<Cell> {
+pub fn flesh(s: codemap.Survey, b: u64, r: f32, breed: Breed) -> Vec<Cell> {
     let script = Script.read(s.code(b))
     // Prefer code characters over comments.
     let code: Vec<Ink> = []
-    for i in script.inks { if i.ch != ' ' && i.hue != Hue.Note { code.push(i) } }
+    for i in script.inks { if i.ch != ' ' && i.hue != codemap.Hue.Note { code.push(i) } }
     if code.len() < 12 { code = []; for i in script.inks { if i.ch != ' ' { code.push(i) } } }
     let dice = Dice.new(b * 977 + 5)
     let a = 2.0 + dice.pick(3).to_f32()
@@ -175,9 +175,9 @@ pub fn Run.spawn(mut r: Run, block: u64) {
 }
 
 pub fn Run.spawn_at(mut r: Run, block: u64, p: Point, copy: u64, age: f32) {
-    let q = r.survey.traits(block)
+    let q = r.traits[block]
     let shrink: f32 = if copy == 0 { 1.0 } else if copy == 1 { 0.7 } else { 0.5 }
-    let size = std.f32.max(girth(q.lines) * shrink, 15.0)
+    let size = std.f32.max(girth(q.code.lines) * shrink, 15.0)
     let own: f32 = match q.breed {
         .Grunt => 11.0, .Spiker => 17.0, .Roller => 16.0, .Blinker => 15.0, .Warden => 17.0, .Splitter => 17.0,
         .Ghost => 13.0, .Sniper => 15.0, .Brute => 40.0, .Listener => 15.0
@@ -186,9 +186,9 @@ pub fn Run.spawn_at(mut r: Run, block: u64, p: Point, copy: u64, age: f32) {
     }
     // More health on deeper floors, to match the player's upgrades.
     let hp = (
-        own + std.f32.min(std.f32.sqrt(q.lines.to_f32()) * 1.4, 16.0)
+        own + std.f32.min(std.f32.sqrt(q.code.lines.to_f32()) * 1.4, 16.0)
     ) * shrink * shrink * DEEPER[r.depth] * r.level.tough()
-    let guard: u64 = if q.breed == Breed.Warden && copy == 0 { std.num.min(5 + q.tries * 2, 11) } else { 0 }
+    let guard: u64 = if q.breed == Breed.Warden && copy == 0 { std.num.min(5 + q.code.tries * 2, 11) } else { 0 }
     r.born += 1
     r.beasts.push(Beast {
         block, traits: q, cells: flesh(r.survey, block, size, q.breed), x: p.x, y: p.y, vx: 0.0, vy: 0.0, r: size, hp,
@@ -461,7 +461,7 @@ fn Run.behave(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 let _ = r.walk(i, -ux, -uy, 18.0, dt)
                 if due {
                     r.beasts[i].act = .Go
-                    r.beasts[i].load = 2.6 + std.f32.min(q.loops.to_f32(), 4.0) * 0.3
+                    r.beasts[i].load = 2.6 + std.f32.min(q.code.loops.to_f32(), 4.0) * 0.3
                     cues |= WHOOSH
                 }
             }
@@ -605,7 +605,7 @@ fn Run.behave(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 if due {
                     r.beasts[i].act = .Go
                     r.beasts[i].load = 0.0
-                    r.beasts[i].drip = std.num.clamp(std.num.max(q.args, 3) - 2, 1, 4).to_f32()
+                    r.beasts[i].drip = std.num.clamp(std.num.max(q.code.params, 3) - 2, 1, 4).to_f32()
                 }
             }
             _ => {

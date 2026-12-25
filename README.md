@@ -38,6 +38,9 @@ To build a page with your own projects in it:
 ./codebasement out.html ~/code/my-app
 ```
 
+Join folders with `+` to make them one project, for example `app+lib`.
+
+- `codemap/`: reads a codebase: files, functions, what uses what, and code metrics (Blood)
 - `game/`: the game (Blood)
 - `pack/`: puts everything into one HTML file (Blood)
 - `web/`: input, audio and file loading in the browser (TypeScript, with its own `package.json`)

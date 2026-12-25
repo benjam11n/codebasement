@@ -1,0 +1,6 @@
+/// Parses a codebase: files, blocks of code, who uses what, imports and code metrics.
+Package {
+    name: "codemap"
+    version: "1.0.0"
+    caps: []
+}

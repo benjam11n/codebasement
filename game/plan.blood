@@ -83,17 +83,17 @@ pub fn leaf(path: str) -> str {
 }
 
 /// Whether a function can become a monster.
-pub fn Survey.lively(s: Survey, b: u64) -> bool {
-    s.blocks[b].kind == Kind.Call && s.blocks[b].lines() >= 3 && s.blocks[b].name.len() >= 2
+pub fn lively(s: codemap.Survey, b: u64) -> bool {
+    s.blocks[b].kind == codemap.Kind.Call && s.blocks[b].lines() >= 3 && s.blocks[b].name.len() >= 2
 }
 
 /// Splits all files into chunks of up to a dozen functions.
-priv fn Survey.parts(s: Survey) -> Vec<Part> {
+priv fn chunks(s: codemap.Survey) -> Vec<Part> {
     let out: Vec<Part> = []
     for f in 0..s.files.len() {
         if s.files[f].trial { continue }
         let live: Vec<u64> = []
-        for b in s.files[f].first..s.files[f].last { if s.lively(b) { live.push(b) } }
+        for b in s.files[f].first..s.files[f].last { if lively(s, b) { live.push(b) } }
         if live.is_empty() { continue }
         let n = std.num.clamp((live.len() + 5) / 12, 1, 4)
         for k in 0..n {
@@ -110,7 +110,7 @@ priv fn Survey.parts(s: Survey) -> Vec<Part> {
 }
 
 /// Each file's distance in imports from the entry point.
-priv fn Survey.depths(s: Survey) -> Vec<u64> {
+priv fn file_depths(s: codemap.Survey) -> Vec<u64> {
     let far: Vec<u64> = Vec.filled(s.files.len(), 99u64)
     let .Some(entry) = s.entry else { return far }
     let todo: Vec<u64> = [entry]
@@ -129,7 +129,7 @@ priv fn Survey.depths(s: Survey) -> Vec<u64> {
 }
 
 /// Folders with enough to fight. Small folders merge into their parent.
-priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
+priv fn folder_groups(s: codemap.Survey, move parts: Vec<Part>) -> Vec<Group> {
     let out: Vec<Group> = []
     for p in parts {
         let name = folder(s.files[p.file].path)
@@ -170,12 +170,12 @@ priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
 }
 
 /// The longest function in the chunks that is not taken yet.
-priv fn Survey.longest_in(s: Survey, parts: [Part], taken: [bool]) -> Option<u64> {
+priv fn longest_free(s: codemap.Survey, parts: [Part], taken: [bool]) -> Option<u64> {
     let best: Option<u64> = .None
     let long: u64 = 0
     for p in parts {
         for b in p.first..p.last {
-            if s.lively(b) && !taken[b] && s.blocks[b].lines() > long { long = s.blocks[b].lines(); best = .Some(b) }
+            if lively(s, b) && !taken[b] && s.blocks[b].lines() > long { long = s.blocks[b].lines(); best = .Some(b) }
         }
     }
     best
@@ -188,14 +188,14 @@ priv fn Group.holds(g: Group, b: u64) -> bool {
 
 /// The floors of a run, top to bottom. The project's longest function is the final boss. Rooms and doors
 /// follow the code; in a big project, which parts are picked is random.
-pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
-    let parts = s.parts()
+pub fn plan(s: codemap.Survey, traits: [Traits], level: Level, mut dice: Dice) -> Vec<Floor> {
+    let parts = chunks(s)
     if parts.is_empty() { return [] }
     let taken: Vec<bool> = Vec.filled(s.blocks.len(), false)
-    let .Some(end) = s.longest_in(parts, taken) else { return [] }
+    let .Some(end) = longest_free(s, parts, taken) else { return [] }
     let n = std.num.clamp(parts.len() / 4, 1, 3)
-    let far = s.depths()
-    let all = s.groups(move parts)
+    let far = file_depths(s)
+    let all = folder_groups(s, move parts)
     let chosen: Vec<Group> = []
     if all.len() >= n {
         // The group with the longest function comes last, the others at random, weighted by size.
@@ -248,15 +248,15 @@ pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
     taken[end] = true
     let count = chosen.len()
     for i in 0..count {
-        let boss = if i + 1 == count { end } else { s.longest_in(chosen[i].parts, taken) ?? end }
+        let boss = if i + 1 == count { end } else { longest_free(s, chosen[i].parts, taken) ?? end }
         taken[boss] = true
-        out.push(Floor.dig(s, chosen[i], boss, i, count, level, mut taken, mut dice))
+        out.push(Floor.dig(s, traits, chosen[i], boss, i, count, level, mut taken, mut dice))
     }
     out
 }
 
 /// Which pairs of files use each other, and through which function: the pair as one number, the function plus 1.
-priv fn Survey.web(s: Survey) -> Map<u64, u64> {
+priv fn file_links(s: codemap.Survey) -> Map<u64, u64> {
     let out: Map<u64, u64> = Map.new()
     let n = s.files.len()
     for l in s.links {
@@ -270,7 +270,8 @@ priv fn Survey.web(s: Survey) -> Map<u64, u64> {
 
 /// Builds one floor. `depth` is the number of floors above it, out of `count`.
 priv fn Floor.dig(
-    s: Survey, g: Group, boss: u64, depth: u64, count: u64, level: Level, mut taken: Vec<bool>, mut dice: Dice
+    s: codemap.Survey, traits: [Traits], g: Group, boss: u64, depth: u64, count: u64, level: Level,
+    mut taken: Vec<bool>, mut dice: Dice
 ) -> Floor {
     let parts = g.parts.clone()
     let files: Vec<u64> = []
@@ -285,13 +286,13 @@ priv fn Floor.dig(
         "what all rests on"
     }
     let floor = Floor { name: g.name.clone(), sub, chambers: [], boss, files: files.len() }
-    let web = s.web()
+    let web = file_links(s)
 
     // The entry room: the entry file, or the most imported one.
     let entry: u64 = 0
     let best: u64 = 0
     for i in 0..parts.len() {
-        let name = stem(s.files[parts[i].file].path)
+        let name = codemap.stem(s.files[parts[i].file].path)
         let v = 1 + s.files[
             parts[i].file
         ].users * 2 + if name == "main" || name == "index" || name == "app" || name == "App" || name == "cli" {
@@ -361,13 +362,13 @@ priv fn Floor.dig(
         ) * level.danger() * (if role == Role.Legacy { 1.35 } else { 1.0 })
         // Short runs of one or two floors get harder faster.
         if count < 3 { danger += 4.0 * depth.to_f32() }
-        floor.people(s, g.parts, k, danger, mut taken, mut dice)
+        floor.people(s, traits, g.parts, k, danger, mut taken, mut dice)
         floor.furnish(s, k, mut dice)
     }
     floor
 }
 
-priv fn Floor.add(mut f: Floor, s: Survey, p: Part, role: Role) {
+priv fn Floor.add(mut f: Floor, s: codemap.Survey, p: Part, role: Role) {
     // Room size grows with the length of its chunk of the file.
     let n = if p.last > p.first { s.blocks[p.last - 1].to - s.blocks[p.first].from } else { 0 }
     let (hw, hh) = match role {
@@ -402,7 +403,7 @@ pub fn Floor.at(f: Floor, x: i32, y: i32) -> u64 {
 }
 
 /// Places the newest room next to a related room.
-priv fn Floor.settle(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice) {
+priv fn Floor.settle(mut f: Floor, s: codemap.Survey, web: Map<u64, u64>, mut dice: Dice) {
     let me = f.chambers.len() - 1
     let role = f.chambers[me].role
     // Off the grid until it has a position.
@@ -439,7 +440,7 @@ priv fn Floor.settle(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice
 }
 
 /// The function that links two rooms, plus 1.
-priv fn Floor.why(f: Floor, s: Survey, web: Map<u64, u64>, a: u64, b: u64) -> u64 {
+priv fn Floor.why(f: Floor, s: codemap.Survey, web: Map<u64, u64>, a: u64, b: u64) -> u64 {
     if f.chambers[b].role == Role.Treasure || f.chambers[b].role == Role.Shop { return 0 }
     web.lookup(f.chambers[a].file * s.files.len() + f.chambers[b].file) ?? 0
 }
@@ -452,7 +453,7 @@ priv fn Floor.open(mut f: Floor, a: u64, w: u64, b: u64, why: u64) {
 }
 
 /// Adds a door between adjacent rooms when one file uses the other.
-priv fn Floor.shortcuts(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice) {
+priv fn Floor.shortcuts(mut f: Floor, s: codemap.Survey, web: Map<u64, u64>, mut dice: Dice) {
     for a in 0..f.chambers.len() {
         if f.chambers[a].role != Role.Start && f.chambers[a].role != Role.Fight && f.chambers[a].role != Role.Legacy {
             continue
@@ -485,7 +486,8 @@ pub fn Floor.steps(f: Floor, room: u64) -> u64 {
 
 /// Picks a room's monsters: varied kinds first, until the room is dangerous enough.
 priv fn Floor.people(
-    mut f: Floor, s: Survey, parts: [Part], room: u64, budget: f32, mut taken: Vec<bool>, mut dice: Dice
+    mut f: Floor, s: codemap.Survey, traits: [Traits], parts: [Part], room: u64, budget: f32, mut taken: Vec<bool>,
+    mut dice: Dice
 ) {
     let spent: f32 = 0.0
     let kinds: Vec<Breed> = []
@@ -495,28 +497,28 @@ priv fn Floor.people(
         let a = f.chambers[room].first
         let z = f.chambers[room].last
         let few = f.chambers[room].picks.len() < 3 && spent < budget * 0.7
-        if pass == 0 { for b in a..z { if s.lively(b) && !taken[b] { pool.push(b) } } }
+        if pass == 0 { for b in a..z { if lively(s, b) && !taken[b] { pool.push(b) } } }
         else if pass == 1 && few {
             for l in s.links {
-                if l.block >= a && l.block < z && s.lively(l.target) && !taken[l.target] && !pool.contains(l.target) {
+                if l.block >= a && l.block < z && lively(s, l.target) && !taken[l.target] && !pool.contains(l.target) {
                     pool.push(l.target)
                 }
             }
         }
         else if pass == 2 && few {
-            for p in parts { for b in p.first..p.last { if s.lively(b) && !taken[b] { pool.push(b) } } }
+            for p in parts { for b in p.first..p.last { if lively(s, b) && !taken[b] { pool.push(b) } } }
         }
         else if pass == 3 && f.chambers[room].picks.len() < 2 {
-            for b in a..z { if s.lively(b) && b != f.boss { pool.push(b) } }
+            for b in a..z { if lively(s, b) && b != f.boss { pool.push(b) } }
             if pool.len() < 2 {
-                for p in parts { for b in p.first..p.last { if s.lively(b) && b != f.boss { pool.push(b) } } }
+                for p in parts { for b in p.first..p.last { if lively(s, b) && b != f.boss { pool.push(b) } } }
             }
         }
         while !pool.is_empty() && f.chambers[room].picks.len() < 11 && spent < budget - 2.0 {
             let best: u64 = 0
             let top: f32 = -1.0e9
             for i in 0..pool.len() {
-                let q = s.traits(pool[i])
+                let q = traits[pool[i]]
                 let same: f32 = 0.0
                 for k in kinds { if k == q.breed { same += 1.0 } }
                 let v = dice.between(0.0, 5.0) - same * 2.6 - if spent + q.cost() > budget + 5.0 { 50.0 } else { 0.0 }
@@ -524,7 +526,7 @@ priv fn Floor.people(
             }
             let b = pluck(mut pool, best)
             if top < -30.0 && !f.chambers[room].picks.is_empty() { break }
-            let q = s.traits(b)
+            let q = traits[b]
             taken[b] = true
             kinds.push(q.breed)
             spent += q.cost()
@@ -616,7 +618,7 @@ pub const BOOM: [str; 14] = [
 ]
 
 /// Places rocks from the file's code. More nesting means more obstacles.
-priv fn Floor.furnish(mut f: Floor, s: Survey, room: u64, mut dice: Dice) {
+priv fn Floor.furnish(mut f: Floor, s: codemap.Survey, room: u64, mut dice: Dice) {
     let hw = f.chambers[room].hw
     let hh = f.chambers[room].hh
     let file = f.chambers[room].file
@@ -627,15 +629,15 @@ priv fn Floor.furnish(mut f: Floor, s: Survey, room: u64, mut dice: Dice) {
     let n: u64 = 0
     for i in a..z {
         let l = s.files[file].line(i)
-        if depth(l) is .Some(d) { deep += std.num.min(d, 40); n += 1 }
-        for t in tokens(l) {
+        if codemap.indentation(l) is .Some(d) { deep += std.num.min(d, 40); n += 1 }
+        for t in codemap.tokens(l) {
             if words.len() > 40 { break }
-            if t.hue == Hue.Note {
-                for k in 0..4u64 { if has(l[t.from..t.to], BOOM[k]) { words.push(k); break } }
+            if t.hue == codemap.Hue.Note {
+                for k in 0..4u64 { if codemap.has(l[t.from..t.to], BOOM[k]) { words.push(k); break } }
                 continue
             }
-            if t.hue == Hue.Text || t.hue == Hue.Mark { continue }
-            for k in 4..BOOM.len() { if same(l[t.from..t.to], BOOM[k]) { words.push(k) } }
+            if t.hue == codemap.Hue.Text || t.hue == codemap.Hue.Mark { continue }
+            for k in 4..BOOM.len() { if codemap.same(l[t.from..t.to], BOOM[k]) { words.push(k) } }
         }
     }
     let nested = if n > 0 { deep.to_f32() / n.to_f32() } else { 0.0 }

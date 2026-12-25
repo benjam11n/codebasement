@@ -1,11 +1,8 @@
-/// A function's source as coloured characters, for the giant's body.
+/// A function's source as coloured characters, which monster and boss bodies are made of.
 namespace codebasement
 
-@derive(Copy, Eq)
-pub enum Hue { Name, Keyword, Text, Number, Note, Call, Mark }
-
 @derive(Copy)
-pub struct Ink { pub ch: u8, pub hue: Hue, pub line: u32 }
+pub struct Ink { pub ch: u8, pub hue: codemap.Hue, pub line: u32 }
 
 /// One line of code: its characters are `from..to`. `weight` is 1 plus the blank lines after it, so the
 /// weights add up to the line count an editor shows.
@@ -13,14 +10,6 @@ pub struct Ink { pub ch: u8, pub hue: Hue, pub line: u32 }
 pub struct Line { pub from: u64, pub to: u64, pub weight: u64 }
 
 pub struct Script { pub inks: Vec<Ink>, pub lines: Vec<Line>, pub length: u64 }
-
-const KEYWORDS: [str; 62] = [
-    "pub", "priv", "fn", "let", "if", "else", "for", "in", "while", "loop", "match", "return", "break", "continue",
-    "needs", "fails", "fail", "try", "catch", "move", "mut", "view", "struct", "enum", "const", "true", "false",
-    "is", "defer", "provide", "self", "async", "await", "function", "import", "from", "export", "default", "class",
-    "extends", "new", "this", "typeof", "interface", "type", "null", "undefined", "def", "None", "True", "False",
-    "and", "or", "not", "func", "package", "impl", "trait", "use", "mod", "switch", "case",
-]
 
 /// Parses source text. Indentation and blank lines produce no characters.
 pub fn Script.read(source: [u8]) -> Script {
@@ -38,7 +27,9 @@ pub fn Script.read(source: [u8]) -> Script {
             let from = s.inks.len()
             let line = s.lines.len().to_u32()
             let code = source[a..b]
-            for t in tokens(code) { for k in t.from..t.to { s.inks.push(Ink { ch: code[k], hue: t.hue, line }) } }
+            for t in codemap.tokens(code) {
+                for k in t.from..t.to { s.inks.push(Ink { ch: code[k], hue: t.hue, line }) }
+            }
             s.inks.push(Ink { ch: ' ', hue: .Mark, line })
             s.lines.push(Line { from, to: s.inks.len(), weight: 1 })
         } else if s.lines.len() > 0 {
@@ -49,67 +40,4 @@ pub fn Script.read(source: [u8]) -> Script {
         at = end + 1
     }
     s
-}
-
-/// Whether a byte can be part of an identifier. Bytes from 128 up are parts of non-ASCII letters.
-pub fn is_word(c: u8) -> bool {
-    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
-}
-
-/// A run of characters on one line with the same colour.
-@derive(Copy)
-pub struct Token { pub from: u64, pub to: u64, pub hue: Hue }
-
-/// Tokenises a line for syntax colouring. It works per line and doesn't know the language.
-pub fn tokens(code: [u8]) -> Vec<Token> {
-    let out: Vec<Token> = []
-    let i: u64 = 0
-    while i < code.len() {
-        let c = code[i]
-        let end = i + 1
-        let hue = Hue.Mark
-        let next: u8 = if end < code.len() { code[end] } else { ' ' }
-        if (c == '/' && (next == '/' || next == '*')) || (c == '#' && next == ' ') || (
-            c == '*' && next == ' ' && blank(code[0..i])
-        ) {
-            end = code.len()
-            hue = .Note
-        } else if c == '"' || c == '`' || c == '\'' {
-            while end < code.len() && code[end] != c { end += if code[end] == '\\' { 2 } else { 1 } }
-            // A lone apostrophe doesn't start a string.
-            if end >= code.len() && c == '\'' { end = i + 1 } else { hue = .Text }
-            end = std.num.min(end + if hue == Hue.Text { 1 } else { 0 }, code.len())
-        } else if c >= '0' && c <= '9' {
-            while end < code.len() && is_word(code[end]) { end += 1 }
-            hue = .Number
-        } else if is_word(c) {
-            while end < code.len() && is_word(code[end]) { end += 1 }
-            hue = if is_keyword(code[i..end]) {
-                Hue.Keyword
-            } else if end < code.len() && code[end] == '(' {
-                Hue.Call
-            } else {
-                Hue.Name
-            }
-        }
-        out.push(Token { from: i, to: end, hue })
-        i = end
-    }
-    out
-}
-
-priv fn blank(code: [u8]) -> bool {
-    for c in code { if c > ' ' { return false } }
-    true
-}
-
-pub fn same(a: [u8], b: str) -> bool {
-    if a.len() != b.len() { return false }
-    for i in 0..a.len() { if a[i] != b.byte(i) { return false } }
-    true
-}
-
-priv fn is_keyword(word: [u8]) -> bool {
-    for k in KEYWORDS { if same(word, k) { return true } }
-    false
 }

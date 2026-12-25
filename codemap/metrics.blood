@@ -1,0 +1,166 @@
+/// Per-block code metrics: branches, loops, awaits, nesting and so on.
+namespace codemap
+
+/// Counts of what a block's code does. The game derives monster kinds from these.
+@derive(Copy)
+pub struct Metrics {
+    pub lines: u64
+    /// `if`, `case`, `match` and similar.
+    pub branches: u64
+    pub loops: u64
+    /// `async`, `await` and similar.
+    pub waits: u64
+    /// `try` blocks.
+    pub tries: u64
+    /// Calls to itself.
+    pub recursions: u64
+    /// Event listeners and subscriptions.
+    pub listeners: u64
+    pub params: u64
+    /// Mentions in other code.
+    pub uses: u64
+    /// Log calls.
+    pub logs: u64
+    pub timers: u64
+    pub throws: u64
+    /// `new` calls, or a name like `createX`.
+    pub constructions: u64
+    pub switches: u64
+    /// Maximum nesting depth.
+    pub nesting: u64
+    pub regexes: u64
+    /// The name starts with `get`, `find`, `load` or similar.
+    pub getter: bool
+    /// Another function has the same structure.
+    pub copied: bool
+    /// Nothing calls it.
+    pub unused: bool
+}
+
+const BRANCHES: [str; 9] = ["if", "elif", "elsif", "case", "match", "switch", "when", "guard", "unless"]
+const LOOPS: [str; 7] = ["for", "while", "loop", "forEach", "map", "each", "reduce"]
+const WAITS: [str; 8] = ["async", "await", "spawn", "Promise", "then", "tasks", "goroutine", "yield"]
+const TRIES: [str; 3] = ["try", "rescue", "recover"]
+const LISTENERS: [str; 14] = [
+    "addEventListener", "removeEventListener", "addListener", "subscribe", "unsubscribe", "observe", "MutationObserver",
+    "ResizeObserver", "IntersectionObserver", "useEffect", "watch", "listen", "onEvent", "signal"
+]
+const LOGS: [str; 14] = [
+    "console", "print", "println", "printf", "eprint", "eprintln", "Println", "Printf", "Fprintf", "logger", "logging",
+    "log", "puts", "echo"
+]
+const TIMERS: [str; 12] = [
+    "setTimeout", "setInterval", "clearTimeout", "requestAnimationFrame", "sleep", "debounce", "throttle", "delay",
+    "timeout", "timer", "Sleep", "deadline"
+]
+const THROWS: [str; 6] = ["throw", "raise", "panic", "fail", "reject", "abort"]
+const REGEXES: [str; 5] = ["RegExp", "Regex", "regex", "regexp", "re"]
+
+priv fn one_of(w: [u8], list: [str]) -> u64 {
+    for s in list { if same(w, s) { return 1 } }
+    0
+}
+
+/// The number of parameters: commas inside the first brackets, plus one.
+priv fn Survey.params(s: Survey, b: u64) -> u64 {
+    let file = s.blocks[b].file
+    let deep: u64 = 0
+    let n: u64 = 0
+    let any = false
+    for i in s.blocks[b].sign..std.num.min(s.blocks[b].sign + 16, s.blocks[b].to) {
+        for c in s.files[file].line(i) {
+            if c == '(' || c == '[' || c == '{' || c == '<' { deep += 1; continue }
+            if deep == 0 { continue }
+            if c == ')' || c == ']' || c == '}' || (c == '>' && deep > 1) {
+                deep -= 1
+                if deep == 0 { return if any { n + 1 } else { 0 } }
+                continue
+            }
+            if c > ' ' { any = true }
+            // Destructured props count as parameters.
+            if c == ',' && deep <= 2 { n += 1 }
+        }
+    }
+    if any { n + 1 } else { 0 }
+}
+
+/// Maximum nesting depth, measured in this file's indent unit.
+priv fn Survey.levels(s: Survey, b: u64) -> u64 {
+    let file = s.blocks[b].file
+    let base: u64 = 999
+    let most: u64 = 0
+    for i in s.blocks[b].sign..s.blocks[b].to {
+        if indentation(s.files[file].line(i)) is .Some(d) { base = std.num.min(base, d); most = std.num.max(most, d) }
+    }
+    let unit: u64 = 99
+    for i in s.blocks[b].sign..s.blocks[b].to {
+        if indentation(s.files[file].line(i)) is .Some(d) { if d > base + 1 { unit = std.num.min(unit, d - base) } }
+    }
+    if most <= base { 0 } else { (most - base) / unit }
+}
+
+/// Counts what a block's code does.
+pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
+    let q = Metrics {
+        lines: s.blocks[b].lines(), branches: 0, loops: 0, waits: 0, tries: 0, recursions: 0, listeners: 0,
+        params: s.params(b), uses: s.blocks[b].uses, logs: 0, timers: 0, throws: 0, constructions: 0, switches: 0,
+        nesting: s.levels(b), regexes: 0, getter: false, copied: s.blocks[b].copied, unused: false
+    }
+    let own = short(s.blocks[b].name)
+    let file = s.blocks[b].file
+    for i in s.blocks[b].sign..s.blocks[b].to {
+        let l = s.files[file].line(i)
+        for t in tokens(l) {
+            if t.hue != Hue.Keyword && t.hue != Hue.Name && t.hue != Hue.Call { continue }
+            let w = l[t.from..t.to]
+            // Method calls are different: `text.match(...)` is not `match`.
+            let dotted = t.from > 0 && l[t.from - 1] == '.'
+            q.branches += one_of(w, BRANCHES)
+            q.loops += one_of(w, LOOPS)
+            q.waits += one_of(w, WAITS)
+            q.tries += one_of(w, TRIES)
+            q.listeners += one_of(w, LISTENERS)
+            q.timers += one_of(w, TIMERS)
+            if !dotted {
+                q.throws += one_of(w, THROWS)
+                if same(w, "switch") || same(w, "match") { q.switches += 1 }
+                if same(w, "new") { q.constructions += 1 }
+            }
+            if same(w, "console") || t.hue == Hue.Call { q.logs += one_of(w, LOGS) }
+            if same(w, "re") {
+                if t.to < l.len() && l[t.to] == '.' && !dotted { q.regexes += 1 }
+            } else {
+                q.regexes += one_of(w, REGEXES)
+            }
+            if i > s.blocks[b].sign && own.len() > 1 && t.hue == Hue.Call && same(w, own) { q.recursions += 1 }
+        }
+        for k in 1..l.len() {
+            if l[k] == '/' && l[
+                k - 1
+            ] == '(' && k + 1 < l.len() && l[k + 1] > ' ' && l[k + 1] != '/' && l[k + 1] != '*' {
+                q.regexes += 1
+            }
+        }
+    }
+    if handles(own) { q.listeners += 1 }
+    if called(own, ["create", "make", "build", "new", "generate"]) { q.constructions += 1 }
+    q.getter = called(own, ["get", "find", "read", "load", "fetch", "pick", "query"])
+    q.unused = s.blocks[
+        b
+    ].uses == 0 && !s.blocks[b].special && s.blocks[b].name.len() >= 3 && s.blocks[b].kind == Kind.Call
+    q
+}
+
+/// Whether a name looks like an event handler, such as `onClick` or `handleDrop`.
+priv fn handles(name: str) -> bool { called(name, ["on", "handle"]) && name.len() > 4 }
+
+/// Whether a name starts with one of these words, followed by another word.
+priv fn called(name: str, words: [str]) -> bool {
+    for k in words {
+        if name.starts_with(k) && name.len() > k.len() {
+            let c = name.byte(k.len())
+            if (c >= 'A' && c <= 'Z') || c == '_' { return true }
+        }
+    }
+    false
+}

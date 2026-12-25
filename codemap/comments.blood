@@ -1,5 +1,5 @@
 /// Odd comments from the project, written on the walls.
-namespace codebasement
+namespace codemap
 
 /// Words that make a comment odd, oddest first.
 const ODD: [str; 34] = [

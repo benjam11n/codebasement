@@ -4,5 +4,6 @@ Package {
     name: "codebasement"
     version: "1.0.0"
     caps: []
+    deps: [Dep { name: "codemap", source: .Path { path: "../codemap" } }]
     ffi: Ffi { symbols: ["app_*"] }
 }

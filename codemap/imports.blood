@@ -1,0 +1,98 @@
+/// Finds the external packages a project imports.
+namespace codemap
+
+/// The package name in an import, or nothing for a relative import.
+priv fn package_in(q: [u8]) -> str {
+    if q.len() < 2 || q[0] == '.' || q[0] == '/' || q[0] == '~' || q[0] == '#' || (q[0] == '@' && q[1] == '/') {
+        return ""
+    }
+    let end: u64 = 0
+    let slashes: u64 = 0
+    let allowed: u64 = if q[0] == '@' { 1 } else { 0 }
+    while end < q.len() {
+        let c = q[end]
+        if c == '/' { if slashes == allowed { break }; slashes += 1 }
+        if c <= ' ' || c == '{' || c == '$' || c == '(' { return "" }
+        end += 1
+    }
+    text_of(q[0..end])
+}
+
+priv fn starts(l: [u8], what: str) -> bool { l.len() >= what.len() && same(l[0..what.len()], what) }
+
+priv fn word_at(l: [u8], from: u64) -> [u8] {
+    let a = std.num.min(from, l.len())
+    while a < l.len() && l[a] == ' ' { a += 1 }
+    let b = a
+    while b < l.len() && (is_word(l[b]) || l[b] == '-') { b += 1 }
+    l[a..b]
+}
+
+/// The external packages the project imports, most used first, at most 30.
+pub fn Survey.imports(s: Survey) -> Vec<str> {
+    let count: Map<str, u64> = Map.new()
+    for f in 0..s.files.len() {
+        let path = s.files[f].path.clone()
+        let py = path.ends_with(".py")
+        let rust = path.ends_with(".rs")
+        let blood = path.ends_with(".blood")
+        for i in 0..s.files[f].starts.len() {
+            let l = s.files[f].line(i)
+            let name = ""
+            if blood {
+                for k in 0..l.len() {
+                    if l[k] != 's' || k + 5 > l.len() || !same(l[k..k + 4], "std.") || (
+                        k > 0 && (is_word(l[k - 1]) || l[k - 1] == '.')
+                    ) {
+                        continue
+                    }
+                    let w = word_at(l, k + 4)
+                    if w.len() > 2 && w[0] >= 'a' { name = "std.${text_of(w)}" }
+                    break
+                }
+            } else if py {
+                if starts(l, "import ") {
+                    name = text_of(word_at(l, 7))
+                } else if starts(l, "from ") {
+                    name = text_of(word_at(l, 5))
+                }
+            } else if rust {
+                if starts(l, "use ") { name = text_of(word_at(l, 4)) }
+                if name == "crate" || name == "self" || name == "super" { name = "" }
+            } else if has(l, "from ") || has(l, "require(") || has(l, "import ") {
+                for t in tokens(l) {
+                    if t.hue == Hue.Text && t.to > t.from + 2 { name = package_in(l[t.from + 1..t.to - 1]) }
+                }
+            }
+            if name.len() < 2 { continue }
+            let n = count.lookup_str(name) ?? 0
+            count.insert(move name, n + 1)
+        }
+    }
+    // The project's own files are not packages.
+    let own: Map<str, bool> = Map.new()
+    for f in s.files { own.insert(stem(f.path), true) }
+    let names = count.keys()
+    let scope = ""
+    let out: Vec<str> = []
+    let used: Vec<u64> = []
+    for n in names { used.push(count.lookup_str(n) ?? 0) }
+    while out.len() < 30 {
+        let best: u64 = 0
+        let at: u64 = 0
+        for i in 0..used.len() { if used[i] > best { best = used[i]; at = i } }
+        if best == 0 { break }
+        used[at] = 0
+        let n = names[at].clone()
+        if own.lookup_str(n).is_some() { continue }
+        // Many packages from the same scope are likely the project's own. One of them is enough.
+        if n.byte(0) == '@' {
+            let maker = ""
+            for i in 0..n.len() { if n.byte(i) == '/' { maker = n[0..i].clone(); break } }
+            if maker.len() > 0 && maker == scope { continue }
+            scope = move maker
+        }
+        out.push(move n)
+    }
+    out
+}

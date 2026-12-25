@@ -1,6 +1,6 @@
 /// Parses a codebase into files, blocks of code, and which blocks use which. It works from indentation
 /// and identifiers, so it handles most languages.
-namespace codebasement
+namespace codemap
 
 @derive(Copy, Eq)
 pub enum Kind { Call, Shape, Rest }
@@ -50,8 +50,6 @@ pub struct Survey {
     pub links: Vec<Link>
     /// The file where the program starts.
     pub entry: Option<u64>
-    /// The traits of each block.
-    pub minds: Vec<Traits>
 }
 
 /// How many files are considered as the entry point.
@@ -68,7 +66,7 @@ const OUTSIDE: [str; 22] = [
 ]
 
 /// An empty project.
-pub fn Survey.none() -> Survey { Survey { files: [], blocks: [], links: [], entry: .None, minds: [] } }
+pub fn Survey.none() -> Survey { Survey { files: [], blocks: [], links: [], entry: .None } }
 
 /// Parses files in the `bundle` format: for each file, byte 1, its path, a newline and its text.
 pub fn Survey.read(all: [u8]) -> Survey {
@@ -88,7 +86,6 @@ pub fn Survey.read(all: [u8]) -> Survey {
     s.relate()
     s.find_entry()
     s.pair()
-    s.sort()
     s
 }
 
@@ -115,7 +112,7 @@ priv fn Survey.add(mut s: Survey, path: str, text: [u8]) {
 pub fn Source.line(f: Source, i: u64) -> [u8] { f.text.view_of()[f.starts[i]..f.ends[i]] }
 
 /// The indentation of a line, or none if it is blank.
-priv fn depth(l: [u8]) -> Option<u64> {
+pub fn indentation(l: [u8]) -> Option<u64> {
     let d: u64 = 0
     for c in l {
         if c == ' ' { d += 1 } else if c == '\t' { d += 4 } else if c == '\r' { return .None } else { return .Some(d) }
@@ -142,13 +139,13 @@ priv fn Survey.split(mut s: Survey, file: u64, a: u64, b: u64, inner: bool) {
         let c = first_char(s.files[file].line(i))
         // A class's closing bracket is further out than its methods.
         if c == '}' || c == ')' || c == ']' { continue }
-        if depth(s.files[file].line(i)) is .Some(d) { base = std.num.min(base, d) }
+        if indentation(s.files[file].line(i)) is .Some(d) { base = std.num.min(base, d) }
     }
     let calm = true
     let note = false
     for i in a..b {
         let l = s.files[file].line(i)
-        let .Some(d) = depth(l) else { calm = true; note = false; continue }
+        let .Some(d) = indentation(l) else { calm = true; note = false; continue }
         let c = first_char(l)
         let shut = c == '}' || c == ')' || c == ']'
         if d == base && !shut {
@@ -162,7 +159,7 @@ priv fn Survey.split(mut s: Survey, file: u64, a: u64, b: u64, inner: bool) {
     for k in 0..cuts.len() {
         let from = if k == 0 && !inner { cuts[0] } else if k == 0 { a } else { cuts[k] }
         let to = if k + 1 < cuts.len() { cuts[k + 1] } else { b }
-        while to > from + 1 && depth(s.files[file].line(to - 1)).is_none() { to -= 1 }
+        while to > from + 1 && indentation(s.files[file].line(to - 1)).is_none() { to -= 1 }
         s.push_block(file, from, to, inner)
     }
 }
@@ -250,7 +247,7 @@ priv fn short(name: str) -> str {
 
 priv fn Survey.push_block(mut s: Survey, file: u64, from: u64, to: u64, inner: bool) {
     let sign = from
-    while sign + 1 < to && (is_note(s.files[file].line(sign)) || depth(s.files[file].line(sign)).is_none()) {
+    while sign + 1 < to && (is_note(s.files[file].line(sign)) || indentation(s.files[file].line(sign)).is_none()) {
         sign += 1
     }
     let said = declared(s.files[file].line(sign), inner)
@@ -260,9 +257,9 @@ priv fn Survey.push_block(mut s: Survey, file: u64, from: u64, to: u64, inner: b
     }
     if said.kind == Kind.Shape && to - sign > 60 && !inner {
         // In a long class, each method is its own block.
-        let deep = depth(s.files[file].line(sign)) ?? 0
+        let deep = indentation(s.files[file].line(sign)) ?? 0
         let first = sign + 1
-        while first < to && (depth(s.files[file].line(first)) ?? deep) <= deep { first += 1 }
+        while first < to && (indentation(s.files[file].line(first)) ?? deep) <= deep { first += 1 }
         if first < to {
             s.blocks.push(s.block(file, from, first, sign, said, false))
             s.split(file, first, to, true)

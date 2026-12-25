@@ -73,14 +73,14 @@ fn town() -> str {
     out
 }
 
-priv fn survey_of(s: str) -> Survey { Survey.read(std.bytes.of_str(s)) }
+priv fn survey_of(s: str) -> codemap.Survey { codemap.Survey.read(std.bytes.of_str(s)) }
 
 test "every room is reachable and doors are symmetric" {
     for source in [zoo(), town()] {
         let s = survey_of(source)
         for seed in 1..30u64 {
             let dice = Dice.new(seed)
-            let built = plan(s, .Senior, mut dice)
+            let built = plan(s, assign_traits(s), .Senior, mut dice)
             assert !built.is_empty()
             for f in built {
                 assert f.chambers[0].role == Role.Start
@@ -103,7 +103,7 @@ test "every room is reachable and doors are symmetric" {
 test "floors are folders, rooms are files, doors are imports" {
     let s = survey_of(town())
     let dice = Dice.new(3)
-    let built = plan(s, .Senior, mut dice)
+    let built = plan(s, assign_traits(s), .Senior, mut dice)
     assert built.len() == 3
     assert built[2].name == "src/util" && s.blocks[built[2].boss].name == "biggest"
     let linked: u64 = 0
@@ -118,22 +118,24 @@ test "floors are folders, rooms are files, doors are imports" {
 
 test "code traits decide monster kinds 1 to 10" {
     let s = survey_of(zoo())
+    let t = assign_traits(s)
     for (name, breed) in [
         ("branch", Breed.Spiker), ("spin", Breed.Roller), ("load", Breed.Blinker), ("careful", Breed.Warden),
         ("walk", Breed.Splitter), ("forgotten", Breed.Ghost), ("many", Breed.Sniper), ("everything", Breed.Brute)
     ] {
         let seen = false
-        for b in 0..s.blocks.len() { if s.blocks[b].name == name { seen = true; assert s.traits(b).breed == breed } }
+        for b in 0..s.blocks.len() { if s.blocks[b].name == name { seen = true; assert t[b].breed == breed } }
         assert seen
     }
 }
 
 /// A survey of one function that should become one of the kinds 11 to 20.
-priv fn odd(code: str) -> Survey {
+priv fn odd(code: str) -> codemap.Survey {
     survey_of("\x01a.ts\n$code\nexport function other(a) {\n  let b = 1\n  return one(b)\n}\nother(1)\n")
 }
-priv fn breed_of(s: Survey, name: str) -> Breed {
-    for b in 0..s.blocks.len() { if s.blocks[b].name == name { return s.traits(b).breed } }
+priv fn breed_of(s: codemap.Survey, name: str) -> Breed {
+    let t = assign_traits(s)
+    for b in 0..s.blocks.len() { if s.blocks[b].name == name { return t[b].breed } }
     .Grunt
 }
 
@@ -233,7 +235,7 @@ const CLICKS: str = """
     """
 
 /// The function with this name. It must exist.
-fn called_so(s: Survey, name: str) -> u64 {
+fn called_so(s: codemap.Survey, name: str) -> u64 {
     let at = s.blocks.len()
     for b in 0..s.blocks.len() { if s.blocks[b].name == name { at = b } }
     assert at < s.blocks.len()
@@ -250,10 +252,9 @@ fn quiet_run(source: str) -> Run {
 
 test "event handlers become Listeners" {
     let s = survey_of(CLICKS)
-    assert s.traits(
-        called_so(s, "onClick")
-    ).breed == Breed.Listener && s.traits(called_so(s, "main")).breed == Breed.Listener
-    assert s.traits(called_so(s, "plain")).breed == Breed.Grunt
+    let t = assign_traits(s)
+    assert t[called_so(s, "onClick")].breed == Breed.Listener && t[called_so(s, "main")].breed == Breed.Listener
+    assert t[called_so(s, "plain")].breed == Breed.Grunt
 }
 
 test "a Listener only moves while the player looks away" {

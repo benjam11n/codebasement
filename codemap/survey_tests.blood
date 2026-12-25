@@ -1,4 +1,4 @@
-namespace codebasement
+namespace codemap
 
 priv fn read(files: [(str, str)]) -> Survey {
     let all: Vec<u8> = []

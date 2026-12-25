@@ -31,7 +31,7 @@ pub fn Run.spray(mut r: Run, x: f32, y: f32, n: u64, speed: f32, colour: u32) {
 }
 
 /// Throws a character up from a point. It lands nearby and stays.
-pub fn Run.letter_at(mut r: Run, x: f32, y: f32, ch: u8, hue: Hue, power: f32) {
+pub fn Run.letter_at(mut r: Run, x: f32, y: f32, ch: u8, hue: codemap.Hue, power: f32) {
     if r.flecks.len() > 1600 || ch <= ' ' { return }
     let (s, c) = std.f32.sin_cos(r.dice.between(0.0, 6.2831853))
     let v = power * r.dice.between(0.15, 1.0)
@@ -389,7 +389,9 @@ pub fn Run.explode(mut r: Run, x: f32, y: f32, size: f32, power: f32, word: str)
             let n = r.survey.files[file].starts.len()
             let l = r.survey.files[file].line((q.row + k) % n)
             let some: Vec<u8> = []
-            for t in tokens(l) { for u in t.from..t.to { if some.len() < 14 && l[u] > ' ' { some.push(l[u]) } } }
+            for t in codemap.tokens(l) {
+                for u in t.from..t.to { if some.len() < 14 && l[u] > ' ' { some.push(l[u]) } }
+            }
             for c in some {
                 r.letter_at(q.x + r.dice.between(0.0, q.w), q.y + r.dice.between(0.0, q.h), c, .Name, 190.0)
             }
