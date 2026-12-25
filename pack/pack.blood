@@ -1,9 +1,13 @@
-/// `codebasement OUT.html FOLDER[=NAME[=NOTE]] ...`, run from the repository root.
+/// `codebasement OUT.html FOLDER[+FOLDER...][=NAME[=NOTE]] ...`, run from the repository root.
 /// Builds one HTML page with the game and each folder's code in it.
 namespace pack
 
 const PAGE: str = "web/src/index.html"
-const SCRIPTS: [str; 2] = ["web/build/projects.js", "web/build/page.js"]
+/// In this order: each script uses what the ones before it define.
+const SCRIPTS: [str; 6] = [
+    "web/build/projects.js", "web/build/page.js", "web/build/input.js", "web/build/audio.js", "web/build/loading.js",
+    "web/build/main.js",
+]
 const GAME: str = "web/build/game.wasm"
 // web/src/projects.ts applies the same rules in the browser. web/test/border.test.ts checks that they match.
 const CODE_EXTENSIONS: [str; 28] = [

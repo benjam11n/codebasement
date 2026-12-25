@@ -2,10 +2,8 @@
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "overrides": [
     {
-      "files": ["src/projects.ts"],
-      "rules": {
-        "no-unused-vars": ["warn", { "varsIgnorePattern": "^(bundle|parseRepo|repoPath|pickFiles)$" }]
-      }
+      "files": ["src/*.ts"],
+      "rules": { "no-unused-vars": "off" }
     }
   ]
 }

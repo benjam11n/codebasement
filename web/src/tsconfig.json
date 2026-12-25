@@ -6,5 +6,5 @@
     "noEmitOnError": true,
     "outDir": "../build"
   },
-  "files": ["game.d.ts", "projects.ts", "page.ts"]
+  "files": ["game.d.ts", "projects.ts", "page.ts", "input.ts", "audio.ts", "loading.ts", "main.ts"]
 }

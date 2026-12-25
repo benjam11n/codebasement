@@ -3,10 +3,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
-import { built } from './fake_browser.ts'
+import { built, SCRIPTS } from './fake_browser.ts'
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
-const page = read('../src/page.ts')
+/** All page scripts, joined the way the packer joins them. */
+const page = SCRIPTS.map(name => read('../src/' + name.replace(/\.js$/, '.ts'))).join('\n')
 const projects = read('../src/projects.ts')
 const pack = read('../../pack/pack.blood')
 
@@ -26,6 +27,12 @@ test('key, sound and request flags match the game', () => {
   // The page must handle every request and every shot direction. It may ignore some sounds.
   for (const name of Object.keys(game))
     if (/^(ASK|SHOOT)_/.test(name)) assert.ok(name in web, `page.ts is missing ${name}`)
+})
+
+test('every top-level name in the page scripts is used', () => {
+  // The scripts share one scope, so linters can't see a name used in another file.
+  for (const [, name] of page.matchAll(/^(?:async function|function|const|let|class) (\w+)/gm))
+    assert.ok(page.match(new RegExp(`\\b${name}\\b`, 'g'))!.length > 1, `${name} is never used`)
 })
 
 test('the page and the packer read the same files', () => {
