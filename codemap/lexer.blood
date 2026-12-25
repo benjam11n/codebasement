@@ -31,9 +31,9 @@ pub fn tokens(code: [u8]) -> Vec<Token> {
         let end = i + 1
         let hue = Hue.Mark
         let next: u8 = if end < code.len() { code[end] } else { ' ' }
-        if (c == '/' && (next == '/' || next == '*')) || (c == '#' && next == ' ') || (
-            c == '*' && next == ' ' && blank(code[0..i])
-        ) {
+        // A comment runs to the end of the line. `* ` only starts one at the start of a line.
+        let starts_note = (c == '/' && (next == '/' || next == '*')) || (c == '#' && next == ' ')
+        if starts_note || (c == '*' && next == ' ' && blank(code[0..i])) {
             end = code.len()
             hue = .Note
         } else if c == '"' || c == '`' || c == '\'' {

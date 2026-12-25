@@ -15,7 +15,7 @@ const check = (name: string, f: () => Promise<void>) =>
 
 /** Starts a run and skips the intro story. */
 async function startRun(p: Page) {
-  await p.run('load(0)')
+  p.run('load(0)')
   await p.press('Enter')
   if (p.run('scene() === STORY')) {
     await p.tick(40)
@@ -329,7 +329,7 @@ check('repeated runs and loads do not grow memory', async () => {
   const p = await open()
   const rounds = async () => {
     for (let i = 0; i < 12; i++) {
-      await p.run(`load(${i % 2})`)
+      p.run(`load(${i % 2})`)
       p.run(`blood.app_autoplay(game, ${i}n, ${i % 4}, 1, 1)`)
       await p.tick(200, 34)
       p.run('save()')
@@ -341,10 +341,10 @@ check('repeated runs and loads do not grow memory', async () => {
   await rounds()
   assert.equal(p.run('blood.memory.buffer.byteLength'), before)
   // Reloading a large project grows memory once, not on every load.
-  await p.run('load(0)')
+  p.run('load(0)')
   await drop(p, 'large', [['a.ts', file(code(2000))]])
   const size = p.run('PROJECTS[2].data.length')
   const after = p.run('blood.memory.buffer.byteLength')
-  for (let i = 0; i < 200; i++) await p.run('load(2)')
+  for (let i = 0; i < 200; i++) p.run('load(2)')
   assert.ok(p.run('blood.memory.buffer.byteLength') - after < size * 40)
 })

@@ -55,7 +55,7 @@ pub fn Run.lob(mut r: Run, x: f32, y: f32, angle: f32, speed: f32, ch: u8, from:
     let (s, c) = std.f32.sin_cos(angle)
     r.darts.push(Dart {
         x, y, vx: c * v, vy: s * v, ch: if ch > ' ' && ch < 127 { ch } else { '*' }, mine: false, life: 7.0,
-        r: if big { 9.0 } else { 5.0 }, power: 1.0, crit: false, big
+        r: if big { 9.0 } else { 5.0 }, power: 1.0, crit: false, big,
         bounces: 0, pierces: 0, small: false, from, cool: 0.0, turns: 0, gone: 0.0
     })
 }
@@ -104,9 +104,8 @@ fn Run.fly(mut r: Run, dt: f32) -> u32 {
             if d.turns == 2 && gone { d.turns = 1; d.life = 1.4; d.cool = 0.0; gone = false }
         }
         // Dashing reflects monster shots.
-        if !d.mine && r.kit.mirror && r.me.dash > 0.0 && (
-            d.x - r.me.x
-        ) * (d.x - r.me.x) + (d.y - r.me.y) * (d.y - r.me.y) < 34.0 * 34.0 {
+        let (mx, my) = (d.x - r.me.x, d.y - r.me.y)
+        if !d.mine && r.kit.mirror && r.me.dash > 0.0 && mx * mx + my * my < 34.0 * 34.0 {
             let to = if r.nearest(d.x, d.y, 900.0) is .Some(p) {
                 std.f32.atan2(p.y - d.y, p.x - d.x)
             } else {
@@ -207,6 +206,7 @@ fn Run.fly(mut r: Run, dt: f32) -> u32 {
     cues
 }
 
+/// Position of orbiting duck `k`, which catches monster shots.
 pub fn Run.friend(r: Run, k: u64) -> Point {
     let (s, c) = std.f32.sin_cos(r.clock * 2.8 + k.to_f32() * 6.2831853 / std.num.max(r.kit.orbit, 1).to_f32())
     Point { x: r.me.x + c * 34.0, y: r.me.y - 4.0 + s * 34.0 }
@@ -240,11 +240,8 @@ fn Run.wound(mut r: Run, d: Dart) -> u32 {
         let dx = r.beasts[i].x - d.x
         let dy = r.beasts[i].y - d.y
         let reach = r.beasts[i].r + d.r
-        if dx * dx + dy * dy > reach * reach || r.beasts[
-            i
-        ].gone > 0.6 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 {
-            continue
-        }
+        if dx * dx + dy * dy > reach * reach { continue }
+        if r.beasts[i].gone > 0.6 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
         let v = std.f32.max(std.f32.sqrt(d.vx * d.vx + d.vy * d.vy), 1.0)
         // Shields block shots from the front.
         if r.beasts[i].shield > 0 && r.beasts[i].faces(d.x, d.y) { return r.dent(i, d) }
@@ -278,7 +275,7 @@ fn Run.splinter(mut r: Run, d: Dart) {
         let (s, c) = std.f32.sin_cos(a + t)
         r.darts.push(Dart {
             x: d.x + c * 26.0, y: d.y + s * 26.0, vx: c * 380.0, vy: s * 380.0, ch: ',', mine: true, life: 0.35,
-            r: d.r * 0.7, power: d.power * 0.3, crit: false, big: false
+            r: d.r * 0.7, power: d.power * 0.3, crit: false, big: false,
             bounces: 0, pierces: 0, small: true, from: 0, cool: 0.0, turns: 0, gone: 0.0
         })
     }
@@ -290,11 +287,8 @@ fn Run.jump(mut r: Run, i: u64, power: f32) -> u32 {
     let to = r.beasts.len()
     for k in 0..r.beasts.len() {
         if k == i || r.beasts[k].gone > 0.6 || r.beasts[k].age < 0.0 || r.beasts[k].hp <= 0.0 { continue }
-        let d = std.f32.sqrt(
-            (
-                r.beasts[k].x - r.beasts[i].x
-            ) * (r.beasts[k].x - r.beasts[i].x) + (r.beasts[k].y - r.beasts[i].y) * (r.beasts[k].y - r.beasts[i].y)
-        )
+        let (dx, dy) = (r.beasts[k].x - r.beasts[i].x, r.beasts[k].y - r.beasts[i].y)
+        let d = std.f32.sqrt(dx * dx + dy * dy)
         if d < best { best = d; to = k }
     }
     if to == r.beasts.len() { return 0 }
@@ -318,9 +312,8 @@ fn Run.waves(mut r: Run, dt: f32) -> u32 {
         w.r += w.speed * dt
         let dx = r.me.x - w.x
         let dy = r.me.y - w.y
-        if !w.hit && std.f32.abs(
-            std.f32.sqrt(dx * dx + dy * dy) - w.r
-        ) < 8.0 && r.me.safe <= 0.0 && r.stage == Stage.Play {
+        let on_ring = std.f32.abs(std.f32.sqrt(dx * dx + dy * dy) - w.r) < 8.0
+        if !w.hit && on_ring && r.me.safe <= 0.0 && r.stage == Stage.Play {
             w.hit = true
             cues |= r.harm(r.floor.boss, w.x, w.y)
         }

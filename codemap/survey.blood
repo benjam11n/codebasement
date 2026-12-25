@@ -2,6 +2,7 @@
 /// and identifiers, so it handles most languages.
 namespace codemap
 
+/// What a block is: a function, a type, or anything else.
 @derive(Copy, Eq)
 pub enum Kind { Call, Shape, Rest }
 
@@ -26,6 +27,7 @@ pub struct Block {
     next: u64
 }
 
+/// One file of the project.
 pub struct Source {
     pub path: str
     pub text: Vec<u8>
@@ -35,7 +37,8 @@ pub struct Source {
     /// The file's blocks are `first..last`.
     pub first: u64
     pub last: u64
-    pub trial: bool
+    /// A test, spec, mock or story file.
+    pub is_test: bool
     /// The number of other files that use this one.
     pub users: u64
 }
@@ -44,6 +47,7 @@ pub struct Source {
 @derive(Copy)
 pub struct Link { pub block: u64, pub line: u64, pub col: u64, pub target: u64 }
 
+/// A parsed project.
 pub struct Survey {
     pub files: Vec<Source>
     pub blocks: Vec<Block>
@@ -60,9 +64,8 @@ const HOLDERS: [str; 4] = ["const", "let", "var", "static"]
 /// Names called from outside the code, so having no callers means nothing.
 const OUTSIDE: [str; 22] = [
     "main", "default", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "middleware", "setup", "register",
-    "loader",
-    "action", "meta", "metadata", "generateMetadata", "generateStaticParams", "getServerSideProps", "getStaticProps",
-    "config", "handler",
+    "loader", "action", "meta", "metadata", "generateMetadata", "generateStaticParams", "getServerSideProps",
+    "getStaticProps", "config", "handler",
 ]
 
 /// An empty project.
@@ -90,11 +93,10 @@ pub fn Survey.read(all: [u8]) -> Survey {
 }
 
 priv fn Survey.add(mut s: Survey, path: str, text: [u8]) {
+    let mock = path.contains("__mocks__") || path.contains(".stories.")
+    let is_test = path.contains("test") || path.contains("spec.") || mock
     let f = Source {
-        path: path.clone(), text: [], starts: [], ends: [], first: s.blocks.len(), last: 0, users: 0
-        trial: path.contains("test") || path.contains("spec.") || path.contains(
-            "__mocks__"
-        ) || path.contains(".stories.")
+        path: path.clone(), text: [], starts: [], ends: [], first: s.blocks.len(), last: 0, is_test, users: 0
     }
     let from: u64 = 0
     for i in 0..text.len() {
@@ -175,10 +177,10 @@ priv fn declared(l: [u8], inner: bool) -> Said {
     while i < l.len() && words < 9 {
         let c = l[i]
         if !is_word(c) {
-            if c == '(' && words > 0 && (
-                last_char(l) == '{' || inner
-            ) || c == '=' && words > 0 && inner && has(l, "=> {") {
-                // C-style `int add(int a) {`, with no keyword.
+            let c_style = c == '(' && words > 0 && (last_char(l) == '{' || inner)
+            let arrow = c == '=' && words > 0 && inner && has(l, "=> {")
+            if c_style || arrow {
+                // A function with no keyword: C-style `int add(int a) {`, or `add = (a) => {` in a class.
                 let w = l[prior.0..prior.1]
                 if !same(w, "if") && !same(w, "for") && !same(w, "while") && !same(w, "switch") && !same(w, "catch") {
                     said.kind = .Call
@@ -270,18 +272,15 @@ priv fn Survey.push_block(mut s: Survey, file: u64, from: u64, to: u64, inner: b
 }
 
 priv fn Survey.block(s: Survey, file: u64, from: u64, to: u64, sign: u64, said: Said, inner: bool) -> Block {
-    let special = inner || s.files[file].trial
+    let special = inner || s.files[file].is_test
     for k in OUTSIDE { if said.name == k { special = true } }
     for i in from..sign + 1 {
         let l = s.files[file].line(i)
-        if has(l, "@export") || has(l, "export default") || (
-            first_char(l) == '@' && !has(l, "@inline") && !has(l, "@overflow")
-        ) {
-            special = true
-        }
+        let tagged = first_char(l) == '@' && !has(l, "@inline") && !has(l, "@overflow")
+        if has(l, "@export") || has(l, "export default") || tagged { special = true }
     }
     Block {
-        file, name: said.name.clone(), kind: said.kind, from, to, sign, uses: 0, special
+        file, name: said.name.clone(), kind: said.kind, from, to, sign, uses: 0, special,
         copied: false, form: s.form_of(file, sign, to), next: 0
     }
 }
@@ -314,7 +313,7 @@ priv fn Survey.form_of(s: Survey, file: u64, from: u64, to: u64) -> u64 {
 priv fn Survey.pair(mut s: Survey) {
     let first: Map<u64, u64> = Map.new()
     for i in 0..s.blocks.len() {
-        if s.blocks[i].form == 0 || s.blocks[i].kind != Kind.Call || s.files[s.blocks[i].file].trial { continue }
+        if s.blocks[i].form == 0 || s.blocks[i].kind != Kind.Call || s.files[s.blocks[i].file].is_test { continue }
         let form = s.blocks[i].form
         if first.lookup(form) is .Some(o) {
             s.blocks[o].copied = true
@@ -329,7 +328,7 @@ priv fn Survey.pair(mut s: Survey) {
 priv fn Survey.relate(mut s: Survey) {
     let known: Map<str, u64> = Map.new()
     for i in 0..s.blocks.len() {
-        if s.files[s.blocks[i].file].trial || s.blocks[i].kind == Kind.Rest { continue }
+        if s.files[s.blocks[i].file].is_test || s.blocks[i].kind == Kind.Rest { continue }
         let n = short(s.blocks[i].name)
         if n.len() < 3 { continue }
         s.blocks[i].next = known.lookup_str(n) ?? 0
@@ -341,7 +340,7 @@ priv fn Survey.relate(mut s: Survey) {
     let found: Vec<Link> = []
     for b in 0..s.blocks.len() {
         let file = s.blocks[b].file
-        let trial = s.files[file].trial || has(s.files[file].line(s.blocks[b].sign), "test \"")
+        let in_test = s.files[file].is_test || has(s.files[file].line(s.blocks[b].sign), "test \"")
         let mine = found.len()
         for i in s.blocks[b].from..s.blocks[b].to {
             let l = s.files[file].line(i)
@@ -363,14 +362,11 @@ priv fn Survey.relate(mut s: Survey) {
                         let to = k - 1
                         k = s.blocks[to].next
                         if to == b { continue }
-                        if !trial { s.blocks[to].uses += 1 }
+                        if !in_test { s.blocks[to].uses += 1 }
                         let there = s.blocks[to].file
                         let only = first == to + 1 && k == 0
-                        if trial || there == file || !only || !calls || t.hue == Hue.Text || s.blocks[
-                            to
-                        ].kind != Kind.Call {
-                            continue
-                        }
+                        if in_test || there == file || !only || !calls || t.hue == Hue.Text { continue }
+                        if s.blocks[to].kind != Kind.Call { continue }
                         let _ = pairs.insert(there * n + file)
                         let seen = false
                         for q in mine..found.len() { if found[q].target == to { seen = true } }
@@ -412,7 +408,7 @@ priv fn Survey.find_entry(mut s: Survey) {
     for l in s.links { out[s.blocks[l.block].file] += 1 }
     let all: Vec<u64> = []
     for i in 0..n {
-        if s.files[i].trial || s.files[i].first == s.files[i].last { continue }
+        if s.files[i].is_test || s.files[i].first == s.files[i].last { continue }
         score[i] = 1 + s.files[i].users * 3 + std.num.min(s.files[i].starts.len(), 900) / 100
         let name = stem(s.files[i].path)
         if name == "main" || name == "app" || name == "App" || name == "cli" || name == "server" { score[i] += 40 }

@@ -10,7 +10,7 @@ priv fn wait(mut r: Run, frames: u64) { for _ in 0..frames { let _ = r.step(TICK
 priv fn arena() -> Run {
     let r = quiet_run(CLICKS)
     r.floor.chambers[0].done = false
-    let who = called_so(r.survey, "plain")
+    let who = block_named(r.survey, "plain")
     for x in [-190.0f32, 190.0, 260.0] { r.spawn_at(who, Point { x: r.me.x + x, y: r.me.y - 60.0 }, 0, 0.0) }
     for b in mut r.beasts { b.hp = 100.0; b.full = 100.0 }
     r
@@ -26,17 +26,14 @@ priv fn use_it(mut r: Run, t: Tool) {
 
 /// The `town` project with every name in non-Latin script.
 priv fn abroad() -> str {
-    town().replace("src/", "источник/").replace("core", "größenänderung").replace("util", "ユーティリティ").replace(
-        "biggest", "самый_большой"
-    ).replace(
-        "return 1", "return '👾 你好' // TODO: здесь темно и тихо"
-    )
+    let s = town().replace("src/", "источник/").replace("core", "größenänderung").replace("util", "ユーティリティ")
+    s.replace("biggest", "самый_большой").replace("return 1", "return '👾 你好' // TODO: здесь темно и тихо")
 }
 
 priv fn hurt(r: Run) -> f32 { let sum: f32 = 0.0; for b in r.beasts { sum += 100.0 - b.hp }; sum }
 
 /// Invariants that must hold at every frame.
-priv fn sound_of_mind(a: App) {
+priv fn check_invariants(a: App) {
     let r = a.run
     assert r.me.hearts <= r.me.most && r.me.most <= 10
     assert (r.me.hearts == 0) == (r.stage == Stage.Dead)
@@ -83,7 +80,7 @@ test "random input never breaks invariants" {
             if i % 300 == 0 && a.run.stage == Stage.Play { a.run.me.hearts = a.run.me.most }
             let _ = a.step([0.004f32, 0.016, 0.034][dice.pick(3)], Input { held, mx, my })
             a.asks.clear()
-            sound_of_mind(a)
+            check_invariants(a)
             if i % 40 == 0 { page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
         }
     }

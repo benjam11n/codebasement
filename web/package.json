@@ -1,7 +1,7 @@
 {
   "name": "codebasement-web",
   "private": true,
-  "description": "The browser side of CODEBASEMENT: input, audio and project loading",
+  "description": "The browser side of CODEBASEMENT: the game loop, input, audio and project loading",
   "license": "MIT",
   "type": "module",
   "scripts": {

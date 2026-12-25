@@ -24,14 +24,14 @@ pub struct Hero {
 pub const HEROES: [Hero; 4] = [
     Hero {
         ch: '@', hearts: 5, damage: 3.5, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Stash, boxes: 0, spikes: false
-    }
+    },
     Hero {
         ch: '$', hearts: 4, damage: 5.6, wait: 0.40, speed: 224.0, rest: 0.85, tool: Tool.Remove, boxes: 0,
         spikes: false
-    }
+    },
     Hero {
         ch: '&', hearts: 4, damage: 3.2, wait: 0.29, speed: 270.0, rest: 0.45, tool: Tool.Fork, boxes: 0, spikes: true
-    }
+    },
     Hero {
         ch: '#', hearts: 3, damage: 3.2, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Force, boxes: 2, spikes: false
     }

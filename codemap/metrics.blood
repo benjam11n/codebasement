@@ -85,7 +85,7 @@ priv fn Survey.params(s: Survey, b: u64) -> u64 {
 }
 
 /// Maximum nesting depth, measured in this file's indent unit.
-priv fn Survey.levels(s: Survey, b: u64) -> u64 {
+priv fn Survey.nesting(s: Survey, b: u64) -> u64 {
     let file = s.blocks[b].file
     let base: u64 = 999
     let most: u64 = 0
@@ -104,7 +104,7 @@ pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
     let q = Metrics {
         lines: s.blocks[b].lines(), branches: 0, loops: 0, waits: 0, tries: 0, recursions: 0, listeners: 0,
         params: s.params(b), uses: s.blocks[b].uses, logs: 0, timers: 0, throws: 0, constructions: 0, switches: 0,
-        nesting: s.levels(b), regexes: 0, getter: false, copied: s.blocks[b].copied, unused: false
+        nesting: s.nesting(b), regexes: 0, getter: false, copied: s.blocks[b].copied, unused: false
     }
     let own = short(s.blocks[b].name)
     let file = s.blocks[b].file
@@ -134,20 +134,18 @@ pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
             }
             if i > s.blocks[b].sign && own.len() > 1 && t.hue == Hue.Call && same(w, own) { q.recursions += 1 }
         }
+        // A regex literal right after an opening bracket, as in `match(/x+/)`.
         for k in 1..l.len() {
-            if l[k] == '/' && l[
-                k - 1
-            ] == '(' && k + 1 < l.len() && l[k + 1] > ' ' && l[k + 1] != '/' && l[k + 1] != '*' {
-                q.regexes += 1
-            }
+            if l[k] != '/' || l[k - 1] != '(' || k + 1 >= l.len() { continue }
+            let next = l[k + 1]
+            if next > ' ' && next != '/' && next != '*' { q.regexes += 1 }
         }
     }
     if handles(own) { q.listeners += 1 }
     if called(own, ["create", "make", "build", "new", "generate"]) { q.constructions += 1 }
     q.getter = called(own, ["get", "find", "read", "load", "fetch", "pick", "query"])
-    q.unused = s.blocks[
-        b
-    ].uses == 0 && !s.blocks[b].special && s.blocks[b].name.len() >= 3 && s.blocks[b].kind == Kind.Call
+    let block = s.blocks[b]
+    q.unused = block.uses == 0 && !block.special && block.name.len() >= 3 && block.kind == Kind.Call
     q
 }
 

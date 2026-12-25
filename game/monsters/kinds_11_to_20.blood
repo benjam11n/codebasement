@@ -16,7 +16,8 @@ pub const SPLASH: f32 = 44.0
 /// Seconds before a Timer goes off.
 pub const FUSE: f32 = 7.0
 
-fn Run.oddly(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
+/// What monster `i` does this frame, for kinds 11 to 20. `me` is the player's position.
+fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
     let cues: u32 = 0
     let q = r.beasts[i].traits
     let x = r.beasts[i].x
@@ -201,17 +202,11 @@ fn Run.oddly(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
             let to = r.beasts.len()
             let others = false
             for k in 0..r.beasts.len() {
-                if k == i || r.beasts[
-                    k
-                ].hp <= 0.0 || r.beasts[k].age < 0.0 || r.beasts[k].traits.breed == Breed.Helper {
-                    continue
-                }
+                if k == i || r.beasts[k].hp <= 0.0 || r.beasts[k].age < 0.0 { continue }
+                if r.beasts[k].traits.breed == Breed.Helper { continue }
                 others = true
-                if (
-                    r.beasts[k].x - x
-                ) * (r.beasts[k].x - x) + (r.beasts[k].y - y) * (r.beasts[k].y - y) > 330.0 * 330.0 {
-                    continue
-                }
+                let (dx, dy) = (r.beasts[k].x - x, r.beasts[k].y - y)
+                if dx * dx + dy * dy > 330.0 * 330.0 { continue }
                 let left = r.beasts[k].hp / r.beasts[k].full
                 if left < worst { worst = left; to = k }
             }
@@ -372,9 +367,8 @@ fn Run.floors_and_skies(mut r: Run, dt: f32) -> u32 {
         if !p.mine { continue }
         for i in 0..r.beasts.len() {
             if r.beasts[i].age < 0.0 || r.beasts[i].gone > 0.5 { continue }
-            if std.f32.abs(
-                r.beasts[i].x - p.x
-            ) < r.beasts[i].r + p.r * 0.6 && std.f32.abs(r.beasts[i].y - p.y) < r.beasts[i].r + p.r * 0.6 {
+            let reach = r.beasts[i].r + p.r * 0.6
+            if std.f32.abs(r.beasts[i].x - p.x) < reach && std.f32.abs(r.beasts[i].y - p.y) < reach {
                 r.beasts[i].burning = std.f32.max(r.beasts[i].burning, 1.6)
             }
         }
@@ -408,36 +402,4 @@ fn Run.floors_and_skies(mut r: Run, dt: f32) -> u32 {
         if dx * dx + dy * dy < SPLASH * SPLASH * 0.85 { cues |= r.harm(q.from, q.bx, q.by) }
     }
     cues
-}
-
-/// Position of helper robot `k`, which some packages add.
-pub fn Run.helper_at(r: Run, k: u64) -> Point {
-    let back = 14 + k * 12
-    let p = if r.steps.len() > back { r.steps[r.steps.len() - 1 - back] } else { Point { x: r.me.x, y: r.me.y } }
-    Point {
-        x: p.x + if k == 0 { -20.0 } else { 20.0 }, y: p.y - 16.0 + 4.0 * std.f32.sin(r.clock * 3.0 + k.to_f32() * 2.0)
-    }
-}
-
-fn Run.robots(mut r: Run, dt: f32) {
-    if r.kit.bots == 0 { return }
-    r.relay -= dt
-    if r.relay > 0.0 { return }
-    r.relay = 0.85 / r.kit.bots.to_f32()
-    r.turn = (r.turn + 1) % r.kit.bots
-    let p = r.helper_at(r.turn)
-    if r.nearest(p.x, p.y, 420.0) is .Some(to) {
-        r.plain_shot(p, std.f32.atan2(to.y - p.y, to.x - p.x), r.hero.damage * 0.6, 0.8)
-    }
-}
-
-/// A basic player shot, without package effects.
-fn Run.plain_shot(mut r: Run, p: Point, angle: f32, power: f32, life: f32) {
-    let (s, c) = std.f32.sin_cos(angle)
-    r.darts.push(
-        Dart {
-            x: p.x + c * 8.0, y: p.y + s * 8.0, vx: c * 480.0, vy: s * 480.0, ch: '.', mine: true, life, r: 4.0, power,
-            crit: false, big: false, bounces: 0, pierces: 0, small: true, from: 0, cool: 0.0, turns: 0, gone: 0.0
-        }
-    )
 }

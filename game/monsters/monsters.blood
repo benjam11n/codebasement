@@ -83,9 +83,10 @@ pub fn flesh(s: codemap.Survey, b: u64, r: f32, breed: Breed) -> Vec<Cell> {
             let d = std.f32.sqrt(x * x + y * y)
             let inside = match breed {
                 // Square shoulders.
-                .Brute => std.f32.abs(
-                    x
-                ) < r * 1.02 && std.f32.abs(y) < r * 0.94 && std.f32.abs(x) + std.f32.abs(y) < r * 1.62
+                .Brute => {
+                    let (ax, ay) = (std.f32.abs(x), std.f32.abs(y))
+                    ax < r * 1.02 && ay < r * 0.94 && ax + ay < r * 1.62
+                }
                 // A hood, open at the bottom.
                 .Ghost => (y < 0.0 && d < r) || (
                     y >= 0.0 && std.f32.abs(x) < r * (0.98 - 0.12 * y / r) && y < r * (
@@ -93,9 +94,10 @@ pub fn flesh(s: codemap.Survey, b: u64, r: f32, breed: Breed) -> Vec<Cell> {
                     )
                 )
                 // Two heads already.
-                .Splitter => (
-                    x + r * 0.42
-                ) * (x + r * 0.42) + y * y < r * r * 0.42 || (x - r * 0.42) * (x - r * 0.42) + y * y < r * r * 0.42
+                .Splitter => {
+                    let (left, right) = (x + r * 0.42, x - r * 0.42)
+                    left * left + y * y < r * r * 0.42 || right * right + y * y < r * r * 0.42
+                }
                 // Tall and thin.
                 .Sniper => x * x / (r * r * 0.62) + y * y / (r * r * 1.14) < 1.0
                 .Roller => d < r * 0.98
@@ -180,22 +182,21 @@ pub fn Run.spawn_at(mut r: Run, block: u64, p: Point, copy: u64, age: f32) {
     let size = std.f32.max(girth(q.code.lines) * shrink, 15.0)
     let own: f32 = match q.breed {
         .Grunt => 11.0, .Spiker => 17.0, .Roller => 16.0, .Blinker => 15.0, .Warden => 17.0, .Splitter => 17.0,
-        .Ghost => 13.0, .Sniper => 15.0, .Brute => 40.0, .Listener => 15.0
+        .Ghost => 13.0, .Sniper => 15.0, .Brute => 40.0, .Listener => 15.0,
         .Logger => 13.0, .Timer => 12.0, .Thrower => 15.0, .Builder => 21.0, .Nested => 26.0, .Switcher => 16.0,
         .Helper => 12.0, .Copycat => 15.0, .Getter => 17.0, .Regex => 16.0
     }
     // More health on deeper floors, to match the player's upgrades.
-    let hp = (
-        own + std.f32.min(std.f32.sqrt(q.code.lines.to_f32()) * 1.4, 16.0)
-    ) * shrink * shrink * DEEPER[r.depth] * r.level.tough()
+    let base = own + std.f32.min(std.f32.sqrt(q.code.lines.to_f32()) * 1.4, 16.0)
+    let hp = base * shrink * shrink * DEEPER[r.depth] * r.level.tough()
     let guard: u64 = if q.breed == Breed.Warden && copy == 0 { std.num.min(5 + q.code.tries * 2, 11) } else { 0 }
     r.born += 1
     r.beasts.push(Beast {
         block, traits: q, cells: flesh(r.survey, block, size, q.breed), x: p.x, y: p.y, vx: 0.0, vy: 0.0, r: size, hp,
-        full: hp, shield: guard, guard, face: std.f32.atan2(r.me.y - p.y, r.me.x - p.x)
+        full: hp, shield: guard, guard, face: std.f32.atan2(r.me.y - p.y, r.me.x - p.x),
         flash: 0.0, stung: 0.0, age, act: .Rest, load: r.dice.between(0.7, 2.0),
         drip: if q.breed == Breed.Timer { FUSE } else { 0.0 }, gone: 0.0, to: p, copy,
-        side: if r.dice.roll() < 0.5 { 1.0 } else { -1.0 }
+        side: if r.dice.roll() < 0.5 { 1.0 } else { -1.0 },
         burning: 0.0, cold: 0.0, crown: false, frozen: 0.0, fright: 0.0,
         count: match q.breed { .Nested => 2, .Builder => 4, _ => 0 }, id: r.born, made_by: 0, stuck: 0.0
     })
@@ -303,7 +304,8 @@ pub fn Run.hit(mut r: Run, i: u64, power: f32, x: f32, y: f32, crit: bool) -> u3
     POP
 }
 
-pub fn Run.creatures(mut r: Run, dt_all: f32) -> u32 {
+/// Updates every monster in the room. Returns the sound cues.
+pub fn Run.update_monsters(mut r: Run, dt_all: f32) -> u32 {
     let cues: u32 = 0
     let me = Point { x: r.me.x, y: r.me.y }
     for i in 0..r.beasts.len() {
@@ -351,9 +353,8 @@ pub fn Run.creatures(mut r: Run, dt_all: f32) -> u32 {
         let p = r.friend(k)
         for i in 0..r.beasts.len() {
             if r.beasts[i].stung > 0.0 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
-            if std.f32.abs(
-                r.beasts[i].x - p.x
-            ) < r.beasts[i].r + 6.0 && std.f32.abs(r.beasts[i].y - p.y) < r.beasts[i].r + 6.0 {
+            let reach = r.beasts[i].r + 6.0
+            if std.f32.abs(r.beasts[i].x - p.x) < reach && std.f32.abs(r.beasts[i].y - p.y) < reach {
                 r.beasts[i].stung = 0.4
                 cues |= r.hit(i, r.hero.damage * 0.7, p.x, p.y, false)
             }
@@ -395,6 +396,7 @@ pub fn Run.clear(r: Run, a: Point, b: Point) -> bool {
     true
 }
 
+/// What monster `i` does this frame, by kind. `me` is the player's position.
 fn Run.behave(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
     let cues: u32 = 0
     let q = r.beasts[i].traits
@@ -660,7 +662,7 @@ fn Run.behave(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 if due { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(1.0, 1.8) }
             }
         }
-        _ => { cues |= r.oddly(i, dt, me) }
+        _ => { cues |= r.behave_11_to_20(i, dt, me) }
     }
     // A Switcher may have swapped places with the player.
     let harmless = r.beasts[i].gone > 0.35 || r.beasts[i].hp <= 0.0 || r.me.x != me.x && q.breed == Breed.Switcher
@@ -683,7 +685,7 @@ fn Run.glyph(mut r: Run, i: u64) -> u8 {
 pub fn Breed.colour(b: Breed) -> u32 {
     match b {
         .Grunt => AMBER, .Spiker => FLAME, .Roller => LEMON, .Blinker => LILAC, .Warden => AQUA, .Splitter => MINT,
-        .Ghost => FOG, .Sniper => ROSE, .Brute => ORCHID, .Listener => PINK
+        .Ghost => FOG, .Sniper => ROSE, .Brute => ORCHID, .Listener => PINK,
         .Logger => BLUE, .Timer => CRIMSON, .Thrower => PEACH, .Builder => COBALT, .Nested => TEAL, .Switcher => SNOW,
         .Helper => CREAM, .Copycat => STEEL, .Getter => GRAPE, .Regex => MATRIX
     }

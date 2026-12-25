@@ -12,25 +12,22 @@ pub const SHIN: [u64; 2] = [7, 9]
 /// Draw order, back to front.
 pub const ORDER: [u64; 10] = [6, 7, 8, 9, 0, 2, 4, 1, 3, 5]
 
-@derive(Copy)
-pub struct Point { pub x: f32, pub y: f32 }
-
 /// A capsule with ends of different radii, in giant space: feet at (0, 0), negative y is up.
 @derive(Copy)
 pub struct Rod { pub part: u64, pub ax: f32, pub ay: f32, pub ar: f32, pub bx: f32, pub by: f32, pub br: f32 }
 
 /// Limbs are defined for the right side only; the left side mirrors them.
 const RODS: [Rod; 11] = [
-    Rod { part: 0, ax: -84.0, ay: -322.0, ar: 50.0, bx: 84.0, by: -322.0, br: 50.0 }
-    Rod { part: 0, ax: 0.0, ay: -296.0, ar: 98.0, bx: 0.0, by: -178.0, br: 62.0 }
-    Rod { part: 1, ax: 0.0, ay: -414.0, ar: 40.0, bx: 0.0, by: -396.0, br: 44.0 }
-    Rod { part: 1, ax: -14.0, ay: -378.0, ar: 28.0, bx: 14.0, by: -378.0, br: 28.0 }
-    Rod { part: 2, ax: 116.0, ay: -328.0, ar: 44.0, bx: 152.0, by: -236.0, br: 32.0 }
-    Rod { part: 3, ax: 152.0, ay: -236.0, ar: 32.0, bx: 162.0, by: -130.0, br: 44.0 }
-    Rod { part: 3, ax: 162.0, ay: -126.0, ar: 50.0, bx: 160.0, by: -108.0, br: 50.0 }
-    Rod { part: 6, ax: 44.0, ay: -158.0, ar: 44.0, bx: 60.0, by: -84.0, br: 35.0 }
-    Rod { part: 7, ax: 60.0, ay: -84.0, ar: 34.0, bx: 64.0, by: -30.0, br: 40.0 }
-    Rod { part: 7, ax: 48.0, ay: -14.0, ar: 15.0, bx: 92.0, by: -14.0, br: 15.0 }
+    Rod { part: 0, ax: -84.0, ay: -322.0, ar: 50.0, bx: 84.0, by: -322.0, br: 50.0 },
+    Rod { part: 0, ax: 0.0, ay: -296.0, ar: 98.0, bx: 0.0, by: -178.0, br: 62.0 },
+    Rod { part: 1, ax: 0.0, ay: -414.0, ar: 40.0, bx: 0.0, by: -396.0, br: 44.0 },
+    Rod { part: 1, ax: -14.0, ay: -378.0, ar: 28.0, bx: 14.0, by: -378.0, br: 28.0 },
+    Rod { part: 2, ax: 116.0, ay: -328.0, ar: 44.0, bx: 152.0, by: -236.0, br: 32.0 },
+    Rod { part: 3, ax: 152.0, ay: -236.0, ar: 32.0, bx: 162.0, by: -130.0, br: 44.0 },
+    Rod { part: 3, ax: 162.0, ay: -126.0, ar: 50.0, bx: 160.0, by: -108.0, br: 50.0 },
+    Rod { part: 6, ax: 44.0, ay: -158.0, ar: 44.0, bx: 60.0, by: -84.0, br: 35.0 },
+    Rod { part: 7, ax: 60.0, ay: -84.0, ar: 34.0, bx: 64.0, by: -30.0, br: 40.0 },
+    Rod { part: 7, ax: 48.0, ay: -14.0, ar: 15.0, bx: 92.0, by: -14.0, br: 15.0 },
     Rod { part: 0, ax: -30.0, ay: -160.0, ar: 40.0, bx: 30.0, by: -160.0, br: 40.0 }
 ]
 

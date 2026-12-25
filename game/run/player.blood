@@ -1,4 +1,4 @@
-/// The player: movement, dashing, shooting and taking damage.
+/// The player: movement, dashing, shooting, taking damage, and the helper robots some packages add.
 namespace codebasement
 
 const BODY: f32 = 9.0
@@ -63,9 +63,8 @@ fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
     if m.dash > 0.0 && r.kit.spikes {
         for i in 0..r.beasts.len() {
             if r.beasts[i].stung > 0.0 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
-            if std.f32.abs(
-                r.beasts[i].x - m.x
-            ) < r.beasts[i].r + 10.0 && std.f32.abs(r.beasts[i].y - m.y) < r.beasts[i].r + 10.0 {
+            let reach = r.beasts[i].r + 10.0
+            if std.f32.abs(r.beasts[i].x - m.x) < reach && std.f32.abs(r.beasts[i].y - m.y) < reach {
                 r.beasts[i].stung = 0.4
                 cues |= r.hit(i, r.kit.damage * 2.6, m.x, m.y, false)
             }
@@ -80,14 +79,15 @@ pub fn Run.shade(r: Run) -> Point {
     r.steps[r.steps.len() - 26]
 }
 
+/// 1, -1 or 0, from two opposite input bits.
+priv fn axis(held: u32, plus: u32, minus: u32) -> f32 {
+    (if held & plus != 0 { 1.0 } else { 0.0 }) - (if held & minus != 0 { 1.0 } else { 0.0 })
+}
+
 fn Run.shoot(mut r: Run, dt: f32, now: Input) -> u32 {
     r.me.load -= dt
-    let ax: f32 = (
-        if now.held & SHOOT_RIGHT != 0 { 1.0 } else { 0.0 }
-    ) - (if now.held & SHOOT_LEFT != 0 { 1.0 } else { 0.0 })
-    let ay: f32 = (
-        if now.held & SHOOT_DOWN != 0 { 1.0 } else { 0.0 }
-    ) - (if now.held & SHOOT_UP != 0 { 1.0 } else { 0.0 })
+    let ax = axis(now.held, SHOOT_RIGHT, SHOOT_LEFT)
+    let ay = axis(now.held, SHOOT_DOWN, SHOOT_UP)
     let keys = ax != 0.0 || ay != 0.0
     let stick = now.held & STICK != 0
     let dx = if keys { ax } else if stick { now.mx } else { now.mx - r.me.x }
@@ -120,18 +120,15 @@ fn Run.mine(mut r: Run, from: Point, angle: f32, share: f32) {
     let (s, c) = std.f32.sin_cos(angle)
     let crit = false
     for _ in 0..r.kit.crit { if r.dice.roll() < 0.125 { crit = true } }
-    let power = r.kit.damage * share * (if crit { 3.0 } else { 1.0 }) * (
-        if r.force > 0.0 { 2.0 } else { 1.0 }
-    ) * if r.kit.rage && r.me.hearts <= 2 {
-        1.4
-    } else {
-        1.0
-    }
+    let force = if r.force > 0.0 { 2.0 } else { 1.0 }
+    let rage = if r.kit.rage && r.me.hearts <= 2 { 1.4 } else { 1.0 }
+    let power = r.kit.damage * share * (if crit { 3.0 } else { 1.0 }) * force * rage
     r.darts.push(Dart {
-        x: from.x + c * 13.0, y: from.y - 4.0 + s * 13.0, vx: c * 560.0 + r.me.vx * 0.18, vy: s * 560.0 + r.me.vy * 0.18
+        x: from.x + c * 13.0, y: from.y - 4.0 + s * 13.0,
+        vx: c * 560.0 + r.me.vx * 0.18, vy: s * 560.0 + r.me.vy * 0.18,
         ch: if crit { '!' } else { ';' }, mine: true, life: 0.82 * r.kit.reach,
         r: 5.0 * r.kit.size * (if share > 2.0 { 1.9 } else { 1.0 }), power, crit, big: false,
-        bounces: if r.kit.bounce { 1 } else { 0 }, pierces: if r.kit.pierce { 1 } else { 0 }
+        bounces: if r.kit.bounce { 1 } else { 0 }, pierces: if r.kit.pierce { 1 } else { 0 },
         small: false, from: 0, cool: 0.0, turns: if r.kit.back { 2 } else { 0 }, gone: 0.0
     })
 }
@@ -181,4 +178,39 @@ pub fn Run.harm(mut r: Run, by: u64, x: f32, y: f32) -> u32 {
     r.freeze = 0.35
     for i in 0..40u64 { r.letter_at(r.me.x, r.me.y, "@you.died "[i % 10..i % 10 + 1].byte(0), .Name, 230.0) }
     HURT | LOST
+}
+
+// Helper robots
+// -------------
+
+/// Position of helper robot `k`, which some packages add.
+pub fn Run.helper_at(r: Run, k: u64) -> Point {
+    let back = 14 + k * 12
+    let p = if r.steps.len() > back { r.steps[r.steps.len() - 1 - back] } else { Point { x: r.me.x, y: r.me.y } }
+    Point {
+        x: p.x + if k == 0 { -20.0 } else { 20.0 }, y: p.y - 16.0 + 4.0 * std.f32.sin(r.clock * 3.0 + k.to_f32() * 2.0)
+    }
+}
+
+fn Run.robots(mut r: Run, dt: f32) {
+    if r.kit.bots == 0 { return }
+    r.relay -= dt
+    if r.relay > 0.0 { return }
+    r.relay = 0.85 / r.kit.bots.to_f32()
+    r.turn = (r.turn + 1) % r.kit.bots
+    let p = r.helper_at(r.turn)
+    if r.nearest(p.x, p.y, 420.0) is .Some(to) {
+        r.plain_shot(p, std.f32.atan2(to.y - p.y, to.x - p.x), r.hero.damage * 0.6, 0.8)
+    }
+}
+
+/// A basic player shot, without package effects.
+fn Run.plain_shot(mut r: Run, p: Point, angle: f32, power: f32, life: f32) {
+    let (s, c) = std.f32.sin_cos(angle)
+    r.darts.push(
+        Dart {
+            x: p.x + c * 8.0, y: p.y + s * 8.0, vx: c * 480.0, vy: s * 480.0, ch: '.', mine: true, life, r: 4.0, power,
+            crit: false, big: false, bounces: 0, pierces: 0, small: true, from: 0, cool: 0.0, turns: 0, gone: 0.0
+        }
+    )
 }

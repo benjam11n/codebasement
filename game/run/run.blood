@@ -142,7 +142,7 @@ pub struct Run {
     pub moves: u64
     pub slid: u64
     pub fresh: f32
-    pub bot: Robot
+    pub bot: Bot
     pub said: str
     pub saying: f32
     /// The message's highlight colour, and the monster it is about, if any.
@@ -181,14 +181,14 @@ priv fn Run.blank(
 ) -> Run {
     Run {
         survey, traits, floor: no_floor(), floors: [], depth: 0, empty: true, name, shelf, owned: [], gives: [],
-        kit: Kit.of(hero, []), hero, level
+        kit: Kit.of(hero, []), hero, level,
         tool: hero.tool, charge: hero.tool.needs(), me: fresh_player(hero, level), room: 0, beasts: [], later: [],
-        boss: .None, darts: [], flecks: [], sparks: [], rings: [], puffs: [], pips: [], stains: [], gifts: []
+        boss: .None, darts: [], flecks: [], sparks: [], rings: [], puffs: [], pips: [], stains: [], gifts: [],
         stage: .Play, t: 0.0, clock: 0.0, time: 0.0, rooms: 0, clean: 0, came: 0, praise: 0.0, glee: 0.0, idle: 0.0,
         pad: false, ear: MID_X, tone: 1.0, ping: 1.0, chain: 0, chained: 0.0, kills: 0, wounds: 0, before: 0,
         flawless: false, shake: 0.0, flash: 0.0, freeze: 0.0, slow: 0.0, still: 0.0, force: 0.0, twin: 0.0,
-        blamed: false, hush: 0.0, pools: [], tosses: [], fired: 0, born: 0, scald: 0.0, relay: 0.0, turn: 0
-        steps: [], moves: 0, slid: 9, fresh: 0.0, bot: Robot.new(), said: "", saying: 0.0, tint: SUN, about: 0,
+        blamed: false, hush: 0.0, pools: [], tosses: [], fired: 0, born: 0, scald: 0.0, relay: 0.0, turn: 0,
+        steps: [], moves: 0, slid: 9, fresh: 0.0, bot: Bot.new(), said: "", saying: 0.0, tint: SUN, about: 0,
         proud: .None, pride: 0.0, blame: 0, bang: "", mapped: false, style, dice: Dice.new(seed), was: 0, pairs: 0,
         denied: 0.0
     }
@@ -200,7 +200,7 @@ priv fn fresh_player(h: Hero, l: Level) -> Player {
     let n = h.hearts + l.hearts()
     Player {
         x: MID_X, y: MID_Y + 24.0, vx: 0.0, vy: 0.0, hearts: n, most: n, safe: 0.0, dash: 0.0, rest: 0.0, load: 0.0,
-        stride: 0.0
+        stride: 0.0,
         aim: Point { x: 1.0, y: 0.0 }, kick: 0.0, guard: 0, lives: 0, tokens: 0
     }
 }
@@ -365,7 +365,7 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
     }
     let now = Input { held: input.held, mx: input.mx, my: input.my }
     if r.bot.on {
-        let b = std.mem.replace(mut r.bot, Robot.new())
+        let b = std.mem.replace(mut r.bot, Bot.new())
         now = b.think(r, dt)
         r.bot = move b
     }
@@ -379,7 +379,7 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
     r.still -= dt
     r.hush -= dt
     if r.still <= 0.0 {
-        cues |= r.creatures(dt)
+        cues |= r.update_monsters(dt)
         cues |= r.fight_boss(dt)
         cues |= r.waves(dt)
     } else { r.beasts.retain { b => b.hp > 0.0 } }
@@ -402,11 +402,10 @@ pub fn Run.iris(r: Run) -> f32 { if r.depth > 0 { 0.4 } else { 0.0 } }
 /// The music flags for the current state.
 pub fn Run.mood(r: Run) -> u32 {
     if r.stage != Stage.Play && r.stage != Stage.Versus { return 0 }
-    (if r.closed() { BATTLE } else { 0 }) | (if r.boss.is_some() { BOSSES } else { 0 }) | if r.me.hearts == 1 {
-        FAINT
-    } else {
-        0
-    }
+    let fight = if r.closed() { BATTLE } else { 0 }
+    let boss = if r.boss.is_some() { BOSSES } else { 0 }
+    let faint = if r.me.hearts == 1 { FAINT } else { 0 }
+    fight | boss | faint
 }
 
 // Rooms
@@ -611,12 +610,10 @@ fn Run.gather(mut r: Run, dt: f32) -> u32 {
         r.gifts[i] = g
         let reach: f32 = if g.thing == Thing.Token { 15.0 } else { 19.0 }
         if d > reach || g.age < 0.4 { i += 1; continue }
-        if (g.thing == Thing.Heart && r.me.hearts >= r.me.most) || (
-            g.thing == Thing.Coffee && r.charge >= r.tool.needs()
-        ) {
-            i += 1
-            continue
-        }
+        // Hearts and coffee stay on the floor until they would help.
+        let full = g.thing == Thing.Heart && r.me.hearts >= r.me.most
+        let charged = g.thing == Thing.Coffee && r.charge >= r.tool.needs()
+        if full || charged { i += 1; continue }
         if g.price > r.me.tokens {
             if r.denied <= 0.0 {
                 r.tell("That is ${g.price} tokens. You have ${r.me.tokens}")
@@ -763,7 +760,7 @@ pub fn Run.enter(mut r: Run, room: u64, w: u64) -> u32 {
 /// Shopkeeper lines.
 const DUCK: [str; 7] = [
     "Tell me what your code does. Slowly", "Have you tried reading the error?", "It is always the cache",
-    "You could also just not ship it"
+    "You could also just not ship it",
     "Quack", "I don't judge. I only listen", "Take two. They are on the lock file",
 ]
 

@@ -136,9 +136,8 @@ fn paving(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: The
 /// The four walls around a room, seen from above as if looking into a box.
 @overflow(wrap)
 fn walls(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: Theme, seed: i32) {
-    for y in std.num.max(y0 - FACE, 0)..std.num.min(
-        y1 + FOOT, s.h
-    ) { for x in std.num.max(x0 - FLANK, 0)..std.num.min(x1 + FLANK, s.w) {
+    let (top, bottom) = (std.num.max(y0 - FACE, 0), std.num.min(y1 + FOOT, s.h))
+    for y in top..bottom { for x in std.num.max(x0 - FLANK, 0)..std.num.min(x1 + FLANK, s.w) {
         let side = std.num.max(x0 - x, x - x1 + 1)
         let back = y0 - y
         let front = y - y1 + 1
@@ -282,7 +281,7 @@ fn room_picture(r: Run, k: u64) -> Vec<u32> {
     let most = (room / STEP).to_u64()
     let name = leaf(r.survey.files[file].path)
     let one = match role {
-        .Boss => "${r.survey.blocks[r.floor.boss].lines()} lines", .Treasure => "loot", .Shop => "shop"
+        .Boss => "${r.survey.blocks[r.floor.boss].lines()} lines", .Treasure => "loot", .Shop => "shop",
         .Start => (if r.floor.name.len() > 0 { last_of(r.floor.name) } else { r.name.clone() })
         _ => name.clone()
     }

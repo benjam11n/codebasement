@@ -1,4 +1,4 @@
-/// Items from the project's packages, and commands.
+/// Items from the project's packages, commands, and the player stats they add up to.
 namespace codebasement
 
 /// What an item does. Bonuses add up rather than multiply, so no single item wins a run.
@@ -9,11 +9,12 @@ pub enum Effect {
     Fifth, Burst, Back, Wiggle, Grow, Trail, Bot, Freeze, Small, Map, Glass, Reap, Mirror, Close, Swift
 }
 
+/// Every effect. Packages the game doesn't know get one of these, picked by their name.
 const PLAIN: [Effect; 40] = [
     Effect.Strong, Effect.Rapid, Effect.Big, Effect.Fast, Effect.Heart, Effect.Range, Effect.Double, Effect.Split,
-    Effect.Home, Effect.Pierce, Effect.Bounce, Effect.Chain
+    Effect.Home, Effect.Pierce, Effect.Bounce, Effect.Chain,
     Effect.Behind, Effect.Burn, Effect.Chill, Effect.Crit, Effect.Orbit, Effect.Guard, Effect.Slow, Effect.Spikes,
-    Effect.Quick, Effect.Greed, Effect.Life, Effect.Rage, Effect.Thorns
+    Effect.Quick, Effect.Greed, Effect.Life, Effect.Rage, Effect.Thorns,
     Effect.Fifth, Effect.Burst, Effect.Back, Effect.Wiggle, Effect.Grow, Effect.Trail, Effect.Bot, Effect.Freeze,
     Effect.Small, Effect.Map, Effect.Glass, Effect.Reap, Effect.Mirror, Effect.Close, Effect.Swift
 ]
@@ -23,85 +24,85 @@ pub struct Loot { pub name: str, pub gives: Effect, pub says: str }
 /// Packages with their own effect. A name also matches when followed by a dot, dash or slash.
 const KNOWN: [(str, Effect); 156] = [
     ("react-router", Effect.Bounce), ("react-query", Effect.Home), ("react-dom", Effect.Big), ("react", Effect.Split),
-    ("preact", Effect.Split)
+    ("preact", Effect.Split),
     ("vue", Effect.Split), ("svelte", Effect.Fast), ("solid-js", Effect.Split), ("next", Effect.Pierce),
-    ("@tanstack", Effect.Home)
+    ("@tanstack", Effect.Home),
     ("redux", Effect.Orbit), ("@reduxjs", Effect.Orbit), ("zustand", Effect.Orbit), ("jotai", Effect.Chain),
-    ("mobx", Effect.Orbit)
+    ("mobx", Effect.Orbit),
     ("recoil", Effect.Bounce), ("lodash", Effect.Double), ("ramda", Effect.Double), ("rxjs", Effect.Chain),
-    ("itertools", Effect.Double)
+    ("itertools", Effect.Double),
     ("std.tasks", Effect.Double), ("rayon", Effect.Double), ("axios", Effect.Home), ("requests", Effect.Home),
-    ("graphql", Effect.Home)
+    ("graphql", Effect.Home),
     ("reqwest", Effect.Home), ("std.url", Effect.Home), ("ky", Effect.Home), ("moment", Effect.Slow),
-    ("date-fns", Effect.Slow)
+    ("date-fns", Effect.Slow),
     ("dayjs", Effect.Slow), ("luxon", Effect.Slow), ("datetime", Effect.Slow), ("time", Effect.Slow),
-    ("std.time", Effect.Slow)
+    ("std.time", Effect.Slow),
     ("zod", Effect.Guard), ("yup", Effect.Guard), ("joi", Effect.Guard), ("pydantic", Effect.Guard),
-    ("helmet", Effect.Guard)
+    ("helmet", Effect.Guard),
     ("std.sync", Effect.Guard), ("express", Effect.Fast), ("fastify", Effect.Fast), ("hono", Effect.Fast),
-    ("std.path", Effect.Range)
+    ("std.path", Effect.Range),
     ("path", Effect.Range), ("node:path", Effect.Range), ("socket.io", Effect.Chain), ("ws", Effect.Chain),
-    ("firebase", Effect.Burn)
+    ("firebase", Effect.Burn),
     ("std.net", Effect.Chain), ("networkx", Effect.Chain), ("three", Effect.Big), ("@radix-ui", Effect.Big),
-    ("radix-ui", Effect.Big)
+    ("radix-ui", Effect.Big),
     ("tailwindcss", Effect.Chill), ("clsx", Effect.Rapid), ("classnames", Effect.Rapid), ("vite", Effect.Rapid),
-    ("esbuild", Effect.Rapid)
+    ("esbuild", Effect.Rapid),
     ("numpy", Effect.Rapid), ("std.bytes", Effect.Rapid), ("framer-motion", Effect.Fast), ("std.mem", Effect.Rage),
-    ("vitest", Effect.Heart)
+    ("vitest", Effect.Heart),
     ("jest", Effect.Heart), ("@testing-library", Effect.Heart), ("pytest", Effect.Heart), ("std.json", Effect.Split),
-    ("fs", Effect.Behind)
+    ("fs", Effect.Behind),
     ("std.sys", Effect.Strong), ("crypto", Effect.Crit), ("std.crypto", Effect.Crit), ("std.rand", Effect.Crit),
-    ("random", Effect.Crit)
+    ("random", Effect.Crit),
     ("rand", Effect.Crit), ("@sentry", Effect.Life), ("immer", Effect.Life), ("std.text", Effect.Pierce),
-    ("pako", Effect.Big)
+    ("pako", Effect.Big),
     ("nanoid", Effect.Crit), ("uuid", Effect.Crit), ("tokio", Effect.Quick), ("asyncio", Effect.Quick),
-    ("serde", Effect.Split)
+    ("serde", Effect.Split),
     ("anyhow", Effect.Thorns), ("thiserror", Effect.Thorns), ("std.hot", Effect.Burn), ("std.num", Effect.Strong),
-    ("std.f32", Effect.Strong)
+    ("std.f32", Effect.Strong),
     ("math", Effect.Strong), ("os", Effect.Strong), ("sys", Effect.Strong), ("subprocess", Effect.Behind),
-    ("child_process", Effect.Behind)
+    ("child_process", Effect.Behind),
     ("chalk", Effect.Burn), ("typing", Effect.Guard), ("flask", Effect.Fast), ("django", Effect.Heart),
-    ("torch", Effect.Burn)
-    ("pandas", Effect.Double), ("sass", Effect.Big), ("stripe", Effect.Greed), ("mermaid", Effect.Chain)
+    ("torch", Effect.Burn),
+    ("pandas", Effect.Double), ("sass", Effect.Big), ("stripe", Effect.Greed), ("mermaid", Effect.Chain),
     ("roughjs", Effect.Wiggle), ("webpack", Effect.Grow), ("electron", Effect.Grow), ("mongodb", Effect.Grow),
-    ("mongoose", Effect.Grow)
+    ("mongoose", Effect.Grow),
     ("rollup", Effect.Small), ("terser", Effect.Small), ("puppeteer", Effect.Bot), ("playwright", Effect.Bot),
-    ("@playwright", Effect.Bot)
+    ("@playwright", Effect.Bot),
     ("openai", Effect.Bot), ("@anthropic-ai", Effect.Bot), ("anthropic", Effect.Bot), ("langchain", Effect.Wiggle),
-    ("eslint", Effect.Reap)
+    ("eslint", Effect.Reap),
     ("prettier", Effect.Reap), ("gc", Effect.Reap), ("threading", Effect.Freeze), ("multiprocessing", Effect.Bot),
-    ("logging", Effect.Trail)
+    ("logging", Effect.Trail),
     ("winston", Effect.Trail), ("pino", Effect.Trail), ("click", Effect.Swift), ("argparse", Effect.Swift),
-    ("commander", Effect.Swift)
+    ("commander", Effect.Swift),
     ("node-cron", Effect.Swift), ("celery", Effect.Swift), ("prisma", Effect.Map), ("@prisma", Effect.Map),
-    ("typedoc", Effect.Map)
+    ("typedoc", Effect.Map),
     ("sqlalchemy", Effect.Map), ("http-proxy", Effect.Mirror), ("cors", Effect.Mirror), ("passport", Effect.Mirror),
-    ("yjs", Effect.Close)
+    ("yjs", Effect.Close),
     ("partykit", Effect.Close), ("dotenv", Effect.Glass), ("cypress", Effect.Fifth), ("husky", Effect.Fifth),
-    ("turbo", Effect.Swift)
+    ("turbo", Effect.Swift),
     ("bullmq", Effect.Swift), ("traceback", Effect.Burst), ("re", Effect.Wiggle), ("std.process", Effect.Bot),
-    ("std.fs", Effect.Trail)
+    ("std.fs", Effect.Trail),
     ("std.io", Effect.Burst), ("std.hash", Effect.Small), ("std.os", Effect.Glass), ("std.env", Effect.Glass),
-    ("std.term", Effect.Fifth)
+    ("std.term", Effect.Fifth),
     ("std.f64", Effect.Close), ("std.arena", Effect.Reap)
 ]
 
 /// Generic items every project has, one per effect.
 const ALWAYS: [(str, Effect); 40] = [
     ("sudo", Effect.Strong), ("coffee", Effect.Rapid), ("dark mode", Effect.Big), ("vim keys", Effect.Fast),
-    ("green tests", Effect.Heart), ("second monitor", Effect.Range)
+    ("green tests", Effect.Heart), ("second monitor", Effect.Range),
     ("copy and paste", Effect.Double), ("a second opinion", Effect.Split), ("autocomplete", Effect.Home),
-    ("console.log", Effect.Pierce), ("a boomerang bug", Effect.Bounce)
+    ("console.log", Effect.Pierce), ("a boomerang bug", Effect.Bounce),
     ("a merge conflict", Effect.Chain), ("backwards compatibility", Effect.Behind), ("hot reload", Effect.Burn),
-    ("a code freeze", Effect.Chill), ("it works on my machine", Effect.Crit)
+    ("a code freeze", Effect.Chill), ("it works on my machine", Effect.Crit),
     ("rubber duck", Effect.Orbit), ("a type checker", Effect.Guard), ("a rate limit", Effect.Slow),
-    ("force push", Effect.Spikes), ("a standing desk", Effect.Quick)
+    ("force push", Effect.Spikes), ("a standing desk", Effect.Quick),
     ("stock options", Effect.Greed), ("Ctrl+Z", Effect.Life), ("a deadline", Effect.Rage),
-    ("a stack trace", Effect.Thorns)
+    ("a stack trace", Effect.Thorns),
     ("a nightly build", Effect.Fifth), ("an unhandled exception", Effect.Burst), ("git reflog", Effect.Back),
-    ("spaghetti code", Effect.Wiggle), ("scope creep", Effect.Grow)
+    ("spaghetti code", Effect.Wiggle), ("scope creep", Effect.Grow),
     ("a hot path", Effect.Trail), ("a CI bot", Effect.Bot), ("a deadlock", Effect.Freeze), ("a minifier", Effect.Small),
-    ("real documentation", Effect.Map)
+    ("real documentation", Effect.Map),
     ("a Friday deploy", Effect.Glass), ("a garbage collector", Effect.Reap), ("a reverse proxy", Effect.Mirror),
     ("pair programming", Effect.Close), ("a cron job", Effect.Swift)
 ]
@@ -109,22 +110,22 @@ const ALWAYS: [(str, Effect); 40] = [
 pub fn Effect.says(e: Effect) -> str {
     match e {
         .Strong => "a little more damage", .Rapid => "shoot a little faster", .Big => "bigger, heavier shots",
-        .Fast => "run a little faster", .Heart => "one more heart"
+        .Fast => "run a little faster", .Heart => "one more heart",
         .Range => "shots fly further, hit harder", .Double => "one more shot, all weaker",
-        .Split => "shots break in two on a hit", .Home => "shots bend towards monsters"
+        .Split => "shots break in two on a hit", .Home => "shots bend towards monsters",
         .Pierce => "shots go through one monster", .Bounce => "shots bounce once",
-        .Chain => "hits spark to somebody else", .Behind => "also shoots backwards, weakly"
+        .Chain => "hits spark to somebody else", .Behind => "also shoots backwards, weakly",
         .Burn => "shots set things on fire", .Chill => "shots slow down what they hit",
-        .Crit => "1 in 8 shots hits 3x as hard", .Orbit => "a duck that catches shots"
+        .Crit => "1 in 8 shots hits 3x as hard", .Orbit => "a duck that catches shots",
         .Guard => "blocks a hit every 3 rooms", .Slow => "their shots are slower",
-        .Spikes => "your dash hurts monsters", .Quick => "dash more often"
+        .Spikes => "your dash hurts monsters", .Quick => "dash more often",
         .Fifth => "every 5th shot is a big one", .Burst => "what you kill bursts into shots",
-        .Back => "shots come back to you", .Wiggle => "shots wiggle, and hit harder"
+        .Back => "shots come back to you", .Wiggle => "shots wiggle, and hit harder",
         .Grow => "shots grow as they fly", .Trail => "your dash leaves a fire", .Bot => "a robot that shoots along",
-        .Freeze => "1 in 10 shots freezes them", .Small => "you are harder to hit"
+        .Freeze => "1 in 10 shots freezes them", .Small => "you are harder to hit",
         .Map => "you see the whole map", .Glass => "far more damage, one heart less",
-        .Reap => "ends what is nearly dead", .Mirror => "your dash sends shots back"
-        .Close => "more damage up close", .Swift => "commands charge twice as fast"
+        .Reap => "ends what is nearly dead", .Mirror => "your dash sends shots back",
+        .Close => "more damage up close", .Swift => "commands charge twice as fast",
         .Greed => "twice as many tokens", .Life => "come back once, on one heart",
         .Rage => "more damage when nearly dead", .Thorns => "shoot all around when hurt"
     }
@@ -134,9 +135,9 @@ pub fn Effect.says(e: Effect) -> str {
 pub fn Effect.sign(e: Effect) -> u8 {
     match e {
         .Strong => '!', .Rapid => '=', .Big => 'O', .Fast => '>', .Heart => 'v', .Range => '-', .Double => ':',
-        .Split => 'Y', .Home => '@', .Pierce => '|', .Bounce => 'Z', .Chain => '&', .Behind => '<'
+        .Split => 'Y', .Home => '@', .Pierce => '|', .Bounce => 'Z', .Chain => '&', .Behind => '<',
         .Burn => '^', .Chill => '*', .Crit => 'X', .Orbit => 'd', .Guard => '0', .Slow => '~', .Spikes => '#',
-        .Quick => '/', .Greed => '$', .Life => '+', .Rage => '%', .Thorns => 'x'
+        .Quick => '/', .Greed => '$', .Life => '+', .Rage => '%', .Thorns => 'x',
         .Fifth => '5', .Burst => 'W', .Back => 'U', .Wiggle => 'S', .Grow => 'G', .Trail => '_', .Bot => 'A',
         .Freeze => 'I', .Small => 'i', .Map => 'M', .Glass => '?', .Reap => 'R', .Mirror => ')', .Close => 'n',
         .Swift => 'E'
@@ -196,16 +197,16 @@ pub const TOOLS: [Tool; 12] = [
 pub fn Tool.name(t: Tool) -> str {
     match t {
         .Stash => "git stash", .Revert => "git revert", .Remove => "rm -rf", .Sleep => "sleep 3", .Force => "--force",
-        .Fork => "fork()", .Install => "npm install", .Blame => "git blame"
+        .Fork => "fork()", .Install => "npm install", .Blame => "git blame",
         .Push => "git push", .Kill => "kill -9", .Bisect => "git bisect", .Chmod => "chmod -x"
     }
 }
 pub fn Tool.says(t: Tool) -> str {
     match t {
         .Stash => "every shot in the room is gone", .Revert => "get one heart back",
-        .Remove => "hurts everything in the room", .Sleep => "they stop, you don't"
+        .Remove => "hurts everything in the room", .Sleep => "they stop, you don't",
         .Force => "twice the damage, for six seconds", .Fork => "a second you shoots along",
-        .Install => "drops something, nobody knows what", .Blame => "everything here gets hurt more"
+        .Install => "drops something, nobody knows what", .Blame => "everything here gets hurt more",
         .Push => "shoves everything away from you", .Kill => "ends whoever you aim at",
         .Bisect => "takes half of what they have left", .Chmod => "nobody can shoot, for five seconds"
     }
@@ -221,6 +222,7 @@ pub fn Tool.needs(t: Tool) -> u64 {
 // Stats
 // -----
 
+/// The player's stats, worked out from the hero and the items owned.
 @derive(Copy)
 pub struct Kit {
     pub damage: f32, pub wait: f32, pub speed: f32, pub size: f32, pub reach: f32, pub rest: f32
@@ -250,18 +252,18 @@ pub fn Kit.of(h: Hero, owned: [Effect]) -> Kit {
     Kit {
         damage: h.damage * (
             1.0 + 0.18 * times(owned, .Strong) + 0.12 * times(owned, .Big) + 0.06 * times(owned, .Range)
-        ) * each * (if some(owned, .Wiggle) { 1.15 } else { 1.0 }) * (if some(owned, .Glass) { 1.4 } else { 1.0 })
+        ) * each * (if some(owned, .Wiggle) { 1.15 } else { 1.0 }) * (if some(owned, .Glass) { 1.4 } else { 1.0 }),
         wait: h.wait / (1.0 + 0.15 * times(owned, .Rapid)) * (1.0 + 0.05 * times(owned, .Big)),
         speed: h.speed * (1.0 + 0.08 * std.f32.min(times(owned, .Fast), 4.0)),
-        size: 1.0 + 0.32 * std.f32.min(times(owned, .Big), 4.0)
+        size: 1.0 + 0.32 * std.f32.min(times(owned, .Big), 4.0),
         reach: 1.0 + 0.3 * times(owned, .Range), rest: h.rest * (if some(owned, .Quick) { 0.68 } else { 1.0 }), count,
-        orbit: std.num.min(many(owned, .Orbit), 3), crit: many(owned, .Crit)
+        orbit: std.num.min(many(owned, .Orbit), 3), crit: many(owned, .Crit),
         slow: 1.0 - 0.14 * std.f32.min(times(owned, .Slow), 2.0), home: std.f32.min(times(owned, .Home), 2.0),
-        burn: std.f32.min(times(owned, .Burn), 3.0)
+        burn: std.f32.min(times(owned, .Burn), 3.0),
         split: some(owned, .Split), pierce: some(owned, .Pierce), bounce: some(owned, .Bounce),
-        chain: some(owned, .Chain), behind: some(owned, .Behind), chill: some(owned, .Chill)
+        chain: some(owned, .Chain), behind: some(owned, .Behind), chill: some(owned, .Chill),
         guard: some(owned, .Guard), spikes: h.spikes || some(owned, .Spikes), greed: some(owned, .Greed),
-        rage: some(owned, .Rage), thorns: some(owned, .Thorns), bots: std.num.min(many(owned, .Bot), 2)
+        rage: some(owned, .Rage), thorns: some(owned, .Thorns), bots: std.num.min(many(owned, .Bot), 2),
         fifth: some(owned, .Fifth), burst: some(owned, .Burst), back: some(owned, .Back), wiggle: some(owned, .Wiggle),
         grow: some(owned, .Grow), trail: some(owned, .Trail), freeze: some(owned, .Freeze), small: some(owned, .Small),
         map: some(owned, .Map), reap: some(owned, .Reap), mirror: some(owned, .Mirror), close: some(owned, .Close),

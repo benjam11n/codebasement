@@ -41,11 +41,8 @@ pub fn Survey.imports(s: Survey) -> Vec<str> {
             let name = ""
             if blood {
                 for k in 0..l.len() {
-                    if l[k] != 's' || k + 5 > l.len() || !same(l[k..k + 4], "std.") || (
-                        k > 0 && (is_word(l[k - 1]) || l[k - 1] == '.')
-                    ) {
-                        continue
-                    }
+                    let inside_word = k > 0 && (is_word(l[k - 1]) || l[k - 1] == '.')
+                    if l[k] != 's' || k + 5 > l.len() || !same(l[k..k + 4], "std.") || inside_word { continue }
                     let w = word_at(l, k + 4)
                     if w.len() > 2 && w[0] >= 'a' { name = "std.${text_of(w)}" }
                     break

@@ -4,7 +4,7 @@ namespace codemap
 /// Words that make a comment odd, oddest first.
 const ODD: [str; 34] = [
     "never", "nobody", "for some reason", "inexplicabl", "weird", "is gone", "are gone", "ghost", "behind",
-    "should not", "shouldn't", "don't know", "not sure", "impossible", "someone", "no longer", "anymore"
+    "should not", "shouldn't", "don't know", "not sure", "impossible", "someone", "no longer", "anymore",
     "lost", "dead", "orphan", "stale", "forget", "still ", "nothing", "watch", "wait", "outside", "inside", "leave",
     "why", "wrong", "don't", "you can't", "we are "
 ]

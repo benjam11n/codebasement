@@ -2,7 +2,7 @@
 namespace codebasement
 
 @derive(Copy)
-pub struct Robot {
+pub struct Bot {
     pub on: bool
     /// Plays like a new player: slower reactions, misses some threats, and aims less accurately.
     pub novice: bool
@@ -17,8 +17,8 @@ pub struct Robot {
     dice: Dice
 }
 
-pub fn Robot.new() -> Robot {
-    Robot {
+pub fn Bot.new() -> Bot {
+    Bot {
         on: false, novice: false, held: 0, think: 0.0, miss: Point { x: 0.0, y: 0.0 }, mark: Point { x: 0.0, y: 0.0 },
         since: 0.0, lazy: 0, dice: Dice.new(77)
     }
@@ -30,7 +30,7 @@ const MOVES: [(f32, f32, u32); 9] = [
 ]
 
 /// Where it wants to be when nothing threatens it.
-priv fn Robot.wish(b: Robot, r: Run) -> Point {
+priv fn Bot.wish(b: Bot, r: Run) -> Point {
     let here = Point { x: r.me.x, y: r.me.y }
     if r.nearest(r.me.x, r.me.y, 2000.0) is .Some(p) {
         // Move closer if something blocks the line of fire.
@@ -232,7 +232,7 @@ priv fn Run.round(r: Run, goal: Point) -> Point {
     best
 }
 
-pub fn Robot.think(mut b: Robot, r: Run, dt: f32) -> Input {
+pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
     b.think -= dt
     b.since += dt
     if b.since > 0.7 {
@@ -297,9 +297,9 @@ pub fn Robot.think(mut b: Robot, r: Run, dt: f32) -> Input {
         if w.hit || gap < 4.0 || gap > 24.0 || r.me.rest > 0.0 || (b.novice && (w.x * 7.0).to_u64() % 10 < 4) {
             continue
         }
-        b.held = DASH | (
-            if x < -8.0 { LEFT } else if x > 8.0 { RIGHT } else { 0 }
-        ) | (if y < -8.0 { UP } else if y > 8.0 { DOWN } else { 0 })
+        let across = if x < -8.0 { LEFT } else if x > 8.0 { RIGHT } else { 0 }
+        let down = if y < -8.0 { UP } else if y > 8.0 { DOWN } else { 0 }
+        b.held = DASH | across | down
     }
     let aim = Point { x: r.me.x + 10.0, y: r.me.y }
     let held = b.held

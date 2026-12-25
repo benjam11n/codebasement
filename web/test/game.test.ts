@@ -1,4 +1,4 @@
-// Calls the built wasm directly, the way web/src/page.ts does. Needs web/build/game.wasm, which ./build.sh makes.
+// Calls the built wasm directly, the way the scripts in web/src do. Needs web/build/game.wasm, which ./build.sh makes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -20,7 +20,7 @@ let wasmModule: WebAssembly.Module | undefined
 /** A fresh game instance with a frame buffer, plus helpers that copy data in and out of wasm memory. */
 function start(seed = 1n) {
   wasmModule ??= new WebAssembly.Module(readFileSync(new URL('../build/game.wasm', import.meta.url)))
-  const b = new WebAssembly.Instance(wasmModule, {}).exports as unknown as Game & Probe
+  const b = new WebAssembly.Instance(wasmModule, {}).exports as unknown as Game & TestExports
   b.__wasm_call_ctors?.()
   const alloc = (size: number) => Number(b.blood_alloc(size || 1, 16)) >>> 0
   const pixels = alloc(PIXELS * 4)

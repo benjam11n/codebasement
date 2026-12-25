@@ -82,9 +82,8 @@ test "a corrupted save still starts the game and writes a readable save" {
     let out: Vec<u32> = Vec.filled(129600, 0u32)
     for text in bad {
         let once = Save.read(text)
-        assert once.music <= 10 && once.effects <= 10 && once.level <= 2 && once.open(
-            once.hero
-        ) && once.known() <= BREEDS.len()
+        assert once.music <= 10 && once.effects <= 10 && once.level <= 2
+        assert once.open(once.hero) && once.known() <= BREEDS.len()
         assert Save.read(once.write()).write() == once.write()
         let a = yard()
         a.restore(text)

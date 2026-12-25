@@ -33,10 +33,10 @@ pub fn Traits.fits(t: Traits, b: Breed) -> bool {
 }
 
 /// How strongly a kind is preferred when a function qualifies for several. Common reasons need more.
-priv fn Breed.plain(b: Breed) -> f32 {
+priv fn Breed.weight(b: Breed) -> f32 {
     match b {
         .Grunt => 1000.0, .Splitter => 0.4, .Copycat | .Regex => 0.6, .Timer | .Thrower | .Listener => 0.8,
-        .Blinker | .Warden => 1.0, .Switcher | .Logger => 1.1, .Ghost => 1.4, .Getter | .Builder | .Brute => 1.5
+        .Blinker | .Warden => 1.0, .Switcher | .Logger => 1.1, .Ghost => 1.4, .Getter | .Builder | .Brute => 1.5,
         .Nested | .Helper => 1.8, .Sniper => 2.2, .Roller | .Spiker => 2.4
     }
 }
@@ -53,7 +53,7 @@ pub fn assign_traits(s: codemap.Survey) -> Vec<Traits> {
         let least: f32 = 1.0e9
         let to: u64 = 0
         for i in 0..20u64 {
-            if out[b].fits(BREEDS[i]) { let v = many[i] * BREEDS[i].plain(); if v < least { least = v; to = i } }
+            if out[b].fits(BREEDS[i]) { let v = many[i] * BREEDS[i].weight(); if v < least { least = v; to = i } }
         }
         many[to] += 1.0
         out[b].breed = BREEDS[to]
@@ -65,7 +65,7 @@ pub fn assign_traits(s: codemap.Survey) -> Vec<Traits> {
 pub fn Traits.cost(q: Traits) -> f32 {
     let own: f32 = match q.breed {
         .Grunt => 4.5, .Ghost | .Copycat => 6.5, .Listener | .Logger | .Timer | .Getter | .Helper => 7.0,
-        .Spiker | .Roller | .Thrower | .Switcher => 8.0
+        .Spiker | .Roller | .Thrower | .Switcher => 8.0,
         .Blinker | .Warden | .Sniper | .Regex => 9.0, .Splitter | .Nested | .Builder => 10.0, .Brute => 14.0
     }
     own + std.f32.min(std.f32.sqrt(q.code.lines.to_f32()) * 0.5, 5.0)
@@ -77,9 +77,9 @@ pub fn Traits.ways(q: Traits) -> u64 { std.num.clamp(q.code.branches + 1, 4, 12)
 pub fn Breed.name(b: Breed) -> str {
     match b {
         .Grunt => "Grunt", .Spiker => "Brancher", .Roller => "Looper", .Blinker => "Promise", .Warden => "Catcher",
-        .Splitter => "Recursor"
+        .Splitter => "Recursor",
         .Ghost => "Dead code", .Sniper => "Overloader", .Brute => "Monolith", .Listener => "Listener",
-        .Logger => "Logger", .Timer => "Timer", .Thrower => "Thrower"
+        .Logger => "Logger", .Timer => "Timer", .Thrower => "Thrower",
         .Builder => "Builder", .Nested => "Nested", .Switcher => "Switcher", .Helper => "Helper", .Copycat => "Copycat",
         .Getter => "Getter", .Regex => "Regex"
     }
@@ -89,11 +89,11 @@ pub fn Breed.name(b: Breed) -> str {
 pub fn Breed.cause(b: Breed) -> str {
     match b {
         .Grunt => "short and plain", .Spiker => "two or more ifs", .Roller => "a loop", .Blinker => "async or await",
-        .Warden => "try"
+        .Warden => "try",
         .Splitter => "it calls itself", .Ghost => "nothing uses it", .Sniper => "3+ parameters",
-        .Brute => "60 lines or more", .Listener => "it handles events"
+        .Brute => "60 lines or more", .Listener => "it handles events",
         .Logger => "it prints", .Timer => "it does it later", .Thrower => "throw, raise", .Builder => "it makes things",
-        .Nested => "4 levels deep"
+        .Nested => "4 levels deep",
         .Switcher => "switch, match", .Helper => "used all over", .Copycat => "looks like another",
         .Getter => "get, find, read", .Regex => "a regex"
     }
@@ -103,15 +103,15 @@ pub fn Breed.cause(b: Breed) -> str {
 pub fn Breed.habit(b: Breed) -> str {
     match b {
         .Grunt => "runs at you", .Spiker => "shoots once for every branch", .Roller => "rolls, bounces, gets dizzy",
-        .Blinker => "gone, and back somewhere else"
+        .Blinker => "gone, and back somewhere else",
         .Warden => "blocks shots. Get behind it", .Splitter => "falls apart into smaller copies",
-        .Ghost => "walks through walls, fades away"
+        .Ghost => "walks through walls, fades away",
         .Sniper => "takes aim, then fires fast", .Brute => "charges. Let it hit a wall",
-        .Listener => "comes closer when you look away"
+        .Listener => "comes closer when you look away",
         .Logger => "leaves its ink everywhere", .Timer => "counts down, then blows up",
-        .Thrower => "throws things over the desks", .Builder => "makes small ones. Get it first"
+        .Thrower => "throws things over the desks", .Builder => "makes small ones. Get it first",
         .Nested => "another one inside, twice", .Switcher => "trades places if you don't dash",
-        .Helper => "heals the others. Get it first", .Copycat => "moves like you, shoots back"
+        .Helper => "heals the others. Get it first", .Copycat => "moves like you, shoots back",
         .Getter => "pulls you in", .Regex => "spins and spits symbols"
     }
 }

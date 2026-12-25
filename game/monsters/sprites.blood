@@ -1,5 +1,5 @@
-/// Monster sprites: toys that each have one odd detail. They look harmless until they are about to act,
-/// then they stare.
+/// Monster and boss sprites. Monsters are toys that each have one odd detail. They look harmless until they
+/// are about to act, then they stare.
 namespace codebasement
 
 /// A monster's current expression and pose.
@@ -636,9 +636,9 @@ fn Painter.beast(mut c: Painter, r: Run, b: Beast) {
             1
         } else {
             0
-        }
+        },
         clock: b.age, seen: 1.0 - b.gone, walk: if rolling { 2.0 } else { walks },
-        turn: if breed is .Spiker | .Copycat { std.f32.atan2(r.me.y - b.y, r.me.x - b.x) } else { b.face }
+        turn: if breed is .Spiker | .Copycat { std.f32.atan2(r.me.y - b.y, r.me.x - b.x) } else { b.face },
         shield: if b.guard > 0 { b.shield.to_f32() / b.guard.to_f32() } else { 0.0 },
         ways: std.num.min(b.traits.ways(), 10),
         left: if breed == Breed.Timer { std.f32.max(b.drip + 0.99, 0.0).to_u64() } else { b.count }, soon
@@ -819,7 +819,7 @@ fn Painter.worm(mut c: Painter, r: Run, b: Boss) {
 }
 
 /// The eye boss: a large eye, plates orbiting it, and its beams.
-fn Painter.watcher(mut c: Painter, r: Run, b: Boss) {
+fn Painter.eye(mut c: Painter, r: Run, b: Boss) {
     let rage = b.rage()
     let own = blend(LILAC, ROSE, if rage > 0.5 { 0.75 } else { 0.0 })
     let bx = pix(b.x)

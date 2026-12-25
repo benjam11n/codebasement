@@ -37,6 +37,7 @@ pub struct App {
     pub screen: Screen
     /// The screen that Back returns to.
     pub from: Screen
+    /// The selected entry.
     pub at: u64
     /// Seconds spent on the current screen.
     pub t: f32
@@ -45,20 +46,24 @@ pub struct App {
     pub names: Vec<str>
     /// A short description of each project.
     pub notes: Vec<str>
+    /// The loaded project.
     pub which: u64
     pub save: Save
     pub hero: u64
     pub level: u64
     /// The result of the last run, cleared when the next one starts.
     pub tally: Option<Tally>
+    /// Requests for the page, oldest first.
     pub asks: Vec<u32>
     pub big_map: bool
     /// The floors of the next run.
     pub ahead: Vec<Story>
     /// The current page of the field guide.
     pub leaf: u64
+    /// The seed of the next run.
     next: u64
     seed: u64
+    /// The inputs held last frame.
     was: u32
     /// Seconds until the next new monster is introduced.
     hello: f32
@@ -76,7 +81,7 @@ pub struct App {
 pub fn App.new(seed: u64) -> App {
     App {
         run: Run.new([], "", seed), screen: .Title, from: .Title, at: 0, t: 0.0, clock: 0.0, names: [], notes: [],
-        which: 0, save: Save.new(), hero: 0, level: 1, tally: .None
+        which: 0, save: Save.new(), hero: 0, level: 1, tally: .None,
         asks: [], big_map: false, ahead: [], leaf: 0, next: seed, seed, was: 0, hello: 0.0, taught: false, told: false,
         sure: 99, pad: false, mx: 0.0, my: 0.0
     }
@@ -169,7 +174,7 @@ fn App.go(mut a: App, s: Screen) {
 pub fn App.descend(mut a: App) {
     a.run.begin(a.next, HEROES[a.hero], LEVELS[a.level])
     a.look_ahead()
-    a.run.bot = Robot.new()
+    a.run.bot = Bot.new()
     a.tally = .None
     a.big_map = false
     // Show the intro story before the very first run.
@@ -214,7 +219,7 @@ pub fn App.rows(a: App) -> Vec<Row> {
         .Title => {
             [
                 link(.Folder, "Open a folder", 32, 204), link(.Github, "GitHub link", 209, 204),
-                link(.Samples, "Examples", 362, 204)
+                link(.Samples, "Examples", 362, 204),
                 aside(.Keys, "How to play", 125, 247), aside(.Log, "Your runs", 219, 247),
                 aside(.Settings, "Settings", 301, 247)
             ]
@@ -240,7 +245,7 @@ pub fn App.rows(a: App) -> Vec<Row> {
         ]
         .Settings => [
             row(.Music, "Music", "", 90, 62, 300, 24, 0), row(.Effects, "Sounds", "", 90, 90, 300, 24, 0),
-            row(.Shake, "Screen shake", if a.save.shake { "on" } else { "off" }, 90, 118, 300, 24, 0)
+            row(.Shake, "Screen shake", if a.save.shake { "on" } else { "off" }, 90, 118, 300, 24, 0),
             row(.Numbers, "Damage numbers", if a.save.numbers { "on" } else { "off" }, 90, 146, 300, 24, 0),
             row(.Full, "Full screen", "", 90, 174, 300, 24, 0), aside(.Back, "back", 90, 247)
         ]
@@ -257,9 +262,8 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
     a.clock += dt
     a.t += dt
     // Ignore the pointer position the page starts with.
-    let moved = a.clock > 0.1 && std.f32.abs(
-        input.mx - a.mx
-    ) + std.f32.abs(input.my - a.my) > 0.5 && input.held & STICK == 0
+    let shift = std.f32.abs(input.mx - a.mx) + std.f32.abs(input.my - a.my)
+    let moved = a.clock > 0.1 && shift > 0.5 && input.held & STICK == 0
     a.mx = input.mx
     a.my = input.my
     a.pad = input.held & STICK != 0
@@ -281,9 +285,8 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
         if (moved || press & FIRE != 0) && a.at != i { a.at = i; cues |= MOVE }
     }
     let item = rows[a.at].item
-    if press & (
-        LEFT | SHOOT_LEFT | RIGHT | SHOOT_RIGHT
-    ) != 0 && item is .Music | .Effects | .Shake | .Numbers | .Who | .Hard {
+    let sideways = press & (LEFT | SHOOT_LEFT | RIGHT | SHOOT_RIGHT) != 0
+    if sideways && item is .Music | .Effects | .Shake | .Numbers | .Who | .Hard {
         return cues | a.turn(item, press & (RIGHT | SHOOT_RIGHT) != 0)
     }
     let way = if press & (UP | SHOOT_UP) != 0 {
@@ -398,7 +401,7 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
         .Folder => { a.asks.push(ASK_FOLDER) }
         .Github => { a.asks.push(ASK_GITHUB) }
         .Samples => {
-            // Open the guide at the current monster.
+            // Open the list at the page with the loaded project.
             a.leaf = if a.run.empty { 0 } else { a.which / PER_LEAF }
             a.go(.Samples)
             if !a.run.empty { a.at = a.which % PER_LEAF }
@@ -473,9 +476,8 @@ priv fn App.play(mut a: App, dt: f32, input: Input, press: u32) -> u32 {
             return PRESS
         }
         // Wait a moment, so a player who is still shooting sees the result.
-        if a.run.t > (
-            if a.run.stage == Stage.Won { DAYLIGHT + 1.2 } else { 1.4 }
-        ) && press & (FIRE | DASH | ENTER) != 0 {
+        let wait = if a.run.stage == Stage.Won { DAYLIGHT + 1.2 } else { 1.4 }
+        if a.run.t > wait && press & (FIRE | DASH | ENTER) != 0 {
             a.descend()
             return PRESS
         }

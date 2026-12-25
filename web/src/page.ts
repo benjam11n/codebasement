@@ -86,26 +86,6 @@ const DRIP = 28
 const AIR = 29
 const SAMPLE_RATE = 32000
 
-const KEYS: Record<string, number> = {
-  KeyA: LEFT,
-  KeyD: RIGHT,
-  KeyW: UP,
-  KeyS: DOWN,
-  Space: DASH,
-  ShiftLeft: DASH,
-  ShiftRight: DASH,
-  KeyE: USE,
-  KeyQ: USE,
-  Tab: MAP,
-  Escape: BACK,
-  KeyP: BACK,
-  Enter: ENTER,
-  ArrowUp: SHOOT_UP,
-  ArrowDown: SHOOT_DOWN,
-  ArrowLeft: SHOOT_LEFT,
-  ArrowRight: SHOOT_RIGHT,
-}
-
 const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const view = el<HTMLCanvasElement>('view')
 const dialog = el<HTMLDialogElement>('github')

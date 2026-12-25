@@ -1,7 +1,7 @@
 namespace pack
 
 test "reads source files and skips generated ones" {
-    // Same cases as web/projects.test.ts.
+    // Same cases as web/test/projects.test.ts.
     for name in ["a.ts", "x.blood", "Main.PY", "a.go"] { assert is_included(name, false) }
     for name in ["a.d.ts", "a.min.js", "a_pb2.py", ".hidden.ts", "a.png"] { assert !is_included(name, false) }
     for name in ["src", "outer"] { assert is_included(name, true) }

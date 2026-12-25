@@ -1,3 +1,4 @@
+/// Run tests: floors and doors, monster kinds, items, commands and whole bot-played runs.
 namespace codebasement
 
 /// A small project: one long function, and one function for each of the first ten monster kinds.
@@ -130,7 +131,7 @@ test "code traits decide monster kinds 1 to 10" {
 }
 
 /// A survey of one function that should become one of the kinds 11 to 20.
-priv fn odd(code: str) -> codemap.Survey {
+priv fn one_function(code: str) -> codemap.Survey {
     survey_of("\x01a.ts\n$code\nexport function other(a) {\n  let b = 1\n  return one(b)\n}\nother(1)\n")
 }
 priv fn breed_of(s: codemap.Survey, name: str) -> Breed {
@@ -142,7 +143,7 @@ priv fn breed_of(s: codemap.Survey, name: str) -> Breed {
 test "code traits decide monster kinds 11 to 20" {
     for (code, breed) in [
         ("export function one(a) {\n  console.log(a)\n  return a\n}", Breed.Logger),
-        ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", Breed.Timer)
+        ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", Breed.Timer),
         ("export function one(a) {\n  throw a\n  return a\n}", Breed.Thrower),
         (
             """
@@ -156,17 +157,18 @@ test "code traits decide monster kinds 11 to 20" {
             }
             """,
             Breed.Builder
-        )
+        ),
         ("export function one(a) {\n  switch (a) {\n  default: return 1\n  }\n}", Breed.Switcher),
-        ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", Breed.Getter)
+        ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", Breed.Getter),
         ("export function one(a) {\n  let c = a.replace(/x+/g, '')\n  return c\n}", Breed.Regex)
     ] {
-        let s = odd(code)
+        let s = one_function(code)
         let name = match breed { .Builder => "createOne", .Getter => "getOne", _ => "one" }
         assert breed_of(s, name) == breed
     }
     // `text.match` is not a switch statement.
-    assert breed_of(odd("export function one(a) {\n  let c = a.match(b)\n  return c\n}"), "one") != Breed.Switcher
+    let method_call = one_function("export function one(a) {\n  let c = a.match(b)\n  return c\n}")
+    assert breed_of(method_call, "one") != Breed.Switcher
 }
 
 test "functions differing only in names are copies" {
@@ -235,7 +237,7 @@ const CLICKS: str = """
     """
 
 /// The function with this name. It must exist.
-fn called_so(s: codemap.Survey, name: str) -> u64 {
+fn block_named(s: codemap.Survey, name: str) -> u64 {
     let at = s.blocks.len()
     for b in 0..s.blocks.len() { if s.blocks[b].name == name { at = b } }
     assert at < s.blocks.len()
@@ -253,13 +255,13 @@ fn quiet_run(source: str) -> Run {
 test "event handlers become Listeners" {
     let s = survey_of(CLICKS)
     let t = assign_traits(s)
-    assert t[called_so(s, "onClick")].breed == Breed.Listener && t[called_so(s, "main")].breed == Breed.Listener
-    assert t[called_so(s, "plain")].breed == Breed.Grunt
+    assert t[block_named(s, "onClick")].breed == Breed.Listener && t[block_named(s, "main")].breed == Breed.Listener
+    assert t[block_named(s, "plain")].breed == Breed.Grunt
 }
 
 test "a Listener only moves while the player looks away" {
     let r = quiet_run(CLICKS)
-    let who = called_so(r.survey, "onClick")
+    let who = block_named(r.survey, "onClick")
     r.spawn_at(who, Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
     for _ in 0..40u64 { let _ = r.step(0.0166, Input { held: 0, mx: MID_X + 300.0, my: r.me.y }) }
     let there = r.beasts[0].x
@@ -271,7 +273,7 @@ test "a Listener only moves while the player looks away" {
 
 test "a monster dies once, and is removed while time is frozen" {
     let r = quiet_run(CLICKS)
-    r.spawn_at(called_so(r.survey, "plain"), Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
+    r.spawn_at(block_named(r.survey, "plain"), Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
     assert r.hit(0, 999.0, 0.0, 0.0, false) == POP
     assert r.hit(0, 999.0, 0.0, 0.0, false) == 0 && r.kills == 1
     r.still = 3.0

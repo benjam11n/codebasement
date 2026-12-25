@@ -1,5 +1,6 @@
-/// Music. Each floor has its own song in three layers: one that always plays, one for fights and one for
-/// bosses. Notes are written as characters, one per sixteenth.
+/// Music: a song for the menus, and one each for the upper floors, the middle floors and the bottom floor.
+/// The floor songs have three layers: one that always plays, one for fights and one for bosses. Notes are
+/// written as characters, one per sixteenth.
 namespace codebasement
 
 /// Scale degrees in semitones from the root.
@@ -31,9 +32,9 @@ priv fn song(k: u32) -> Song {
     match k {
         // Title: slow.
         0 => Song {
-            step: 5000, root: 57, scale: DARK, chords: "0055223300552244"
+            step: 5000, root: 57, scale: DARK, chords: "0055223300552244",
             arp: ["0.2.3.4.5.4.3.2.", "0.2.4.5.7.5.4.2."], bass: ["0.......0.....0.", "0.......3.....2."],
-            kick: "x.......x.......", snare: "................", hat: "....x.......x..."
+            kick: "x.......x.......", snare: "................", hat: "....x.......x...",
             lead: [
                 "................", "................", "................", "................", "................",
                 "................", "................", "................"
@@ -41,9 +42,9 @@ priv fn song(k: u32) -> Song {
         }
         // Upper floors: cool, with a slight swing.
         1 => Song {
-            step: 4400, root: 50, scale: COLD, chords: "0033006600332244"
+            step: 4400, root: 50, scale: COLD, chords: "0033006600332244",
             arp: ["0..3..5.4..3..2.", "0..3..6.5..4..3."], bass: ["0..0..3.0..0..2.", "0..0..3.5.3.2.0."],
-            kick: "x..x..x...x.....", snare: "....x.......x..x", hat: "x.xxx.xxx.xxx.xx"
+            kick: "x..x..x...x.....", snare: "....x.......x..x", hat: "x.xxx.xxx.xxx.xx",
             lead: [
                 "7---..9.a---9.7.", "6---..7.4-------", "7---..9.a---c.a.", "a-------9-7-5-3-", "9-9-..a.b---c.b.",
                 "9---7.6.9-------", "d---c.b.8---a.b.", "d-c-b-a-8---6---"
@@ -51,9 +52,9 @@ priv fn song(k: u32) -> Song {
         }
         // Middle floors: an unsettling scale.
         2 => Song {
-            step: 4140, root: 52, scale: BOTTOM, chords: "0011006600115544"
+            step: 4140, root: 52, scale: BOTTOM, chords: "0011006600115544",
             arp: ["0.34..3.0.43..5.", "0.35..4.0.53..6."], bass: ["0.00..0.0.0..3.0", "0.00..0.0.3.2.1."],
-            kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "..x...x...x...xx"
+            kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "..x...x...x...xx",
             lead: [
                 "7-8-7-..4-------", "7-8-9-..b---a-9-", "8-9-a-..c-------", "c-a-8-..a-8-5---", "7.7.8.7.9---7---",
                 "9.9.a.9.7-------", "8.8.7.8.6---8---", "d---c---b---8-6-"
@@ -61,9 +62,9 @@ priv fn song(k: u32) -> Song {
         }
         // Bottom floor.
         _ => Song {
-            step: 3750, root: 48, scale: DARK, chords: "0055334400553344"
+            step: 3750, root: 48, scale: DARK, chords: "0055334400553344",
             arp: ["0343034305430343", "0353035306530353"], bass: ["0.0.0.300.0.0.23", "0.0.0.300.3.2.1."],
-            kick: "x...x...x...x..x", snare: "....x.......x...", hat: "xxx.xxx.xxx.xxxx"
+            kick: "x...x...x...x..x", snare: "....x.......x...", hat: "xxx.xxx.xxx.xxxx",
             lead: [
                 "7---4---7-8-9---", "b---9---7-------", "7---5---7-9-c---", "c-b-a-9-7-------", "a---7---a-b-c---",
                 "c---a---7-a-----", "b---8---6-8-b---", "d-c-b-a-9-8-6-4-"

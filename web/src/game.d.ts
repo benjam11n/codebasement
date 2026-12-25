@@ -24,7 +24,7 @@ interface Game {
 }
 
 /** Exports used only by tests: game/page/test_exports.blood. */
-interface Probe {
+interface TestExports {
   app_autoplay(handle: bigint, seed: bigint, hero: number, level: number, novice: number): void
   app_menu(handle: bigint): number
 }

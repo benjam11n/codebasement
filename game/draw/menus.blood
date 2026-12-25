@@ -1,4 +1,4 @@
-/// Menu screens: black, with one red element on each.
+/// Menu screens, and the result of a run. Menus are black, with one red element on each.
 namespace codebasement
 
 /// A menu entry as text. The selected one gets a stamp behind it.
@@ -266,25 +266,20 @@ fn Painter.pause(mut c: Painter, a: App) {
     // Smaller rows when there are many.
     let few = a.run.owned.len() <= 6
     let n = std.num.min(a.run.owned.len(), if few { 6 } else { 10 })
-    if !few { for i in 0..n {
+    for i in 0..n {
         let k = a.run.owned[a.run.owned.len() - 1 - i]
-        let y = 14 + i.to_i32() * 23
-        package(mut c.page, c.size, 212, y + 9, a.run.shelf[k].gives, 1)
-        say(
-            mut c.page, c.size, 228, y, clip(a.run.shelf[k].name, 40),
-            if a.run.shelf[k].gives.rare() { PINK } else { SNOW }
-        )
-        say(mut c.page, c.size, 228, y + 10, a.run.shelf[k].says, DUST)
-    } }
-    for i in 0..if few { n } else { 0 } {
-        let k = a.run.owned[a.run.owned.len() - 1 - i]
-        let y = 20 + i.to_i32() * 38
-        package(mut c.page, c.size, 212, y + 12, a.run.shelf[k].gives, 1)
-        tell(
-            mut c.page, c.size, 230, y, clip(a.run.shelf[k].name, 19),
-            if a.run.shelf[k].gives.rare() { PINK } else { SNOW }
-        )
-        say(mut c.page, c.size, 230, y + 18, a.run.shelf[k].says, DUST)
+        let colour = if a.run.shelf[k].gives.rare() { PINK } else { SNOW }
+        if few {
+            let y = 20 + i.to_i32() * 38
+            package(mut c.page, c.size, 212, y + 12, a.run.shelf[k].gives, 1)
+            tell(mut c.page, c.size, 230, y, clip(a.run.shelf[k].name, 19), colour)
+            say(mut c.page, c.size, 230, y + 18, a.run.shelf[k].says, DUST)
+        } else {
+            let y = 14 + i.to_i32() * 23
+            package(mut c.page, c.size, 212, y + 9, a.run.shelf[k].gives, 1)
+            say(mut c.page, c.size, 228, y, clip(a.run.shelf[k].name, 40), colour)
+            say(mut c.page, c.size, 228, y + 10, a.run.shelf[k].says, DUST)
+        }
     }
     if a.run.owned.len() > n { say(mut c.page, c.size, 228, 250, "and ${a.run.owned.len() - n} more", DUST) }
 }
@@ -421,6 +416,7 @@ priv fn Painter.earned(mut c: Painter, t: Tally) {
     }
 }
 
+/// The result of a run, won or lost.
 fn Painter.ending(mut c: Painter, a: App) {
     let won = a.run.stage == Stage.Won
     let t = if won { ease(DAYLIGHT - 0.3, DAYLIGHT, a.run.t) } else { ease(0.6, 1.1, a.run.t) }

@@ -1,4 +1,5 @@
-/// Draws a run into the 480 by 270 picture. One pixel covers 3 by 3 world units.
+/// Draws every screen into the 480 by 270 picture, and a run's room and everything in it. One pixel covers
+/// 3 by 3 world units.
 namespace codebasement
 
 pub struct Painter {
@@ -21,9 +22,8 @@ pub fn Painter.new(w: u64, h: u64) -> Painter {
     let n = (SW * SH).to_u64()
     Painter {
         out: Size { w: w.to_i32(), h: h.to_i32() }, size: Size { w: SW, h: SH }, backs: [], sheet: Vec.filled(n, NIGHT),
-        old: Vec.filled(n, NIGHT)
-        page: Vec.filled(n, NIGHT), light: Light.new(SW.to_u64(), SH.to_u64()), moves: 0, clock: 0.0, talks: false,
-        pad: false
+        old: Vec.filled(n, NIGHT), page: Vec.filled(n, NIGHT), light: Light.new(SW.to_u64(), SH.to_u64()), moves: 0,
+        clock: 0.0, talks: false, pad: false
     }
 }
 
@@ -230,9 +230,8 @@ priv fn Painter.gloom(mut c: Painter, r: Run) {
             if beam > 0.0 && q < 22500.0 && u >= x0 && u < x1 && v >= y0 && v < y1 {
                 let along = dx * r.me.aim.x + dy * r.me.aim.y
                 let across = dy * r.me.aim.x - dx * r.me.aim.y
-                if along > 3.0 && std.f32.abs(across) < along * 0.495 && along < sight[
-                    std.num.min((across / along * 40.4 + 20.5).to_u64(), 40)
-                ] {
+                let ahead = along > 3.0 && std.f32.abs(across) < along * 0.495
+                if ahead && along < sight[std.num.min((across / along * 40.4 + 20.5).to_u64(), 40)] {
                     c.sheet[i] = blend(c.sheet[i], CREAM, beam)
                 }
             }
@@ -622,7 +621,7 @@ priv fn Painter.actors(mut c: Painter, r: Run) {
             c.hero(r)
         } else if k == 6000 {
             if r.boss is .Some(b) {
-                match b.form { .Giant => { c.giant(r, b) }, .Worm => { c.worm(r, b) }, .Eye => { c.watcher(r, b) } }
+                match b.form { .Giant => { c.giant(r, b) }, .Worm => { c.worm(r, b) }, .Eye => { c.eye(r, b) } }
             }
         }
         else if k >= 2000 {
@@ -635,9 +634,8 @@ priv fn Painter.actors(mut c: Painter, r: Run) {
     }
     // The player stays visible in front of the boss.
     if r.boss is .Some(b) {
-        if b.form == Form.Giant && r.me.y < b.y && r.me.y > b.y - 230.0 && std.f32.abs(
-            r.me.x - b.x
-        ) < 110.0 && r.stage == Stage.Play {
+        let behind = r.me.y < b.y && r.me.y > b.y - 230.0 && std.f32.abs(r.me.x - b.x) < 110.0
+        if b.form == Form.Giant && behind && r.stage == Stage.Play {
             inked(mut c.sheet, c.size, pix(r.me.x) - 5, pix(r.me.y) - 15, r.hero.ch, AQUA, 2)
         }
     }
@@ -943,9 +941,9 @@ fn Run.sign(r: Run) -> Option<(str, str)> {
     for w in 0..4u64 {
         let to = r.floor.chambers[r.room].ways[w]
         if to == 0 || r.floor.chambers[r.room].cracks[w] > 0 { continue }
-        if std.f32.abs(
-            r.me.x - MID_X - WAY[w].0.to_f32() * hw
-        ) > 100.0 || std.f32.abs(r.me.y - MID_Y - WAY[w].1.to_f32() * hh) > 80.0 {
+        let dx = std.f32.abs(r.me.x - MID_X - WAY[w].0.to_f32() * hw)
+        let dy = std.f32.abs(r.me.y - MID_Y - WAY[w].1.to_f32() * hh)
+        if dx > 100.0 || dy > 80.0 {
             continue
         }
         let file = clip(leaf(r.survey.files[r.floor.chambers[to - 1].file].path), 28)
@@ -953,7 +951,7 @@ fn Run.sign(r: Run) -> Option<(str, str)> {
         let why = r.floor.chambers[r.room].whys[w]
         return .Some(match role {
             .Treasure => ("packages", "take one"), .Shop => ("the shop", "bring tokens"),
-            .Boss => ("something big", file)
+            .Boss => ("something big", file),
             _ => (file, if why > 0 { "uses ${clip(r.survey.title(why - 1), 18)}" } else { "" })
         })
     }

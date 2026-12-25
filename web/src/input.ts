@@ -1,5 +1,25 @@
 // Keyboard, mouse and gamepad input.
 
+const KEYS: Record<string, number> = {
+  KeyA: LEFT,
+  KeyD: RIGHT,
+  KeyW: UP,
+  KeyS: DOWN,
+  Space: DASH,
+  ShiftLeft: DASH,
+  ShiftRight: DASH,
+  KeyE: USE,
+  KeyQ: USE,
+  Tab: MAP,
+  Escape: BACK,
+  KeyP: BACK,
+  Enter: ENTER,
+  ArrowUp: SHOOT_UP,
+  ArrowDown: SHOOT_DOWN,
+  ArrowLeft: SHOOT_LEFT,
+  ArrowRight: SHOOT_RIGHT,
+}
+
 /** Inputs held down, and inputs pressed since the last frame, so that a click shorter than a frame still counts. */
 let held = 0
 let pressed = 0

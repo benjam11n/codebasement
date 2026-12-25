@@ -103,7 +103,7 @@ pub fn rod(mut out: [u32], s: Size, a: Point, b: Point, ra: f32, rb: f32, inner:
 pub fn Light.new(w: u64, h: u64) -> Light {
     let n = (w / CELL + 3) * (h / CELL + 3)
     Light {
-        w: w / CELL + 3, h: h / CELL + 3, r: Vec.filled(n, 0.0f32), g: Vec.filled(n, 0.0f32), b: Vec.filled(n, 0.0f32)
+        w: w / CELL + 3, h: h / CELL + 3, r: Vec.filled(n, 0.0f32), g: Vec.filled(n, 0.0f32), b: Vec.filled(n, 0.0f32),
         spare: Vec.filled(n, 0.0f32)
     }
 }
@@ -330,11 +330,8 @@ pub const HEARTS: [str; 6] = [".xx.xx.", "xxxxxxx", "xxxxxxx", ".xxxxx.", "..xxx
 pub fn clip(text: str, n: u64) -> str {
     let out = ""
     let long = text.len() > n
-    for i in 0..if long {
-        n - 2
-    } else {
-        text.len()
-    } { let b = text.byte(i); out.push(if b < 127 && b >= 32 { text[i..i + 1] } else { "?" }) }
+    let shown = if long { n - 2 } else { text.len() }
+    for i in 0..shown { let b = text.byte(i); out.push(if b < 127 && b >= 32 { text[i..i + 1] } else { "?" }) }
     if long { out.push("..") }
     out
 }
@@ -420,7 +417,7 @@ priv fn carve(mut out: [u32], s: Size, x: i32, y: i32, ch: u8, c: u32, edge: i32
         let down = inside(ch, u, v + 1)
         let q: [bool; 4] = [
             if left == up && left != down && up != right { up } else { p },
-            if up == right && up != left && right != down { right } else { p }
+            if up == right && up != left && right != down { right } else { p },
             if down == left && down != right && left != up { left } else { p },
             if right == down && right != up && down != left { down } else { p }
         ]

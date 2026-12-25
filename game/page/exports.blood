@@ -1,4 +1,4 @@
-/// The wasm exports that web/src/page.ts calls. Buffers are owned by the caller.
+/// The wasm exports that the scripts in web/src call. Buffers are owned by the caller.
 namespace codebasement
 
 struct Machine { app: App, art: Painter, w: u64, h: u64 }
