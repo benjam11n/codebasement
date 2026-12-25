@@ -1,0 +1,28 @@
+/// Tests for what goes into a page.
+namespace pack
+
+test "only code that somebody wrote" {
+    // The same names as in web/projects.test.mjs.
+    for name in ["a.ts", "x.blood", "Main.PY", "a.go"] { assert wanted(name, false) }
+    for name in ["a.d.ts", "a.min.js", "a_pb2.py", ".hidden.ts", "a.png"] { assert !wanted(name, false) }
+    for name in ["src", "outer"] { assert wanted(name, true) }
+    for name in ["node_modules", ".git", "out"] { assert !wanted(name, true) }
+    assert handmade("let a = 1\nlet b = 2\n") && !handmade("x".repeat(900))
+}
+
+test "a name can't end the script it is in" {
+    assert tame("it's</script>\\") == "its/script>"
+    assert tame("Übung 日本語") == "Übung 日本語"
+    assert title("./my/thing/") == "thing" && title(".") == "your code"
+}
+
+test "a license can't end the comment it is in" {
+    for text in ["-->", "----!>>", "--!>", "<img onerror=x>"] { let safe = harmless(text); assert !safe.contains(">") && !safe.contains("<") }
+}
+
+test "a folder, its name, and what it is" {
+    let (dir, name, note) = parts_of("./my/thing")
+    assert dir == "./my/thing" && name == "thing" && note == ""
+    let (dir2, name2, note2) = parts_of("a/b=Name=x=y is it")
+    assert dir2 == "a/b" && name2 == "Name" && note2 == "x=y is it"
+}

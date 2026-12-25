@@ -1,0 +1,10 @@
+# Made by build.sh.
+/codebasement
+/codebasement.html
+web/game.wasm
+.blood/
+
+node_modules/
+.DS_Store
+# Large, and nothing links to them.
+media/*.mp4

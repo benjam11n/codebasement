@@ -1,0 +1,143 @@
+/// `codebasement OUT.html FOLDER[=NAME[=WHAT IT IS]] ...`, run from the game's folder.
+namespace pack
+
+const PAGE: str = "web/index.html"
+const SCRIPTS: [str; 2] = ["web/projects.js", "web/page.js"]
+const GAME: str = "web/game.wasm"
+// web/projects.js has the same rules for what is opened in the page; web/border.test.mjs compares them.
+const CODE: [str; 28] = [
+    ".blood", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php",
+    ".vue", ".svelte", ".zig", ".lua", ".dart", ".scala", ".ex",
+]
+const SKIP: [str; 11] = ["node_modules", "dist", "build", "out", "vendor", "target", "coverage", "venv", "__pycache__", "generated", "Pods"]
+/// Written by a machine.
+const MADE: [str; 4] = [".min.", ".gen.", "_pb.", "_pb2."]
+const LARGEST: u64 = 400000
+const MOST: u64 = 8000000
+const LONG_LINE: u64 = 200
+/// What a file about who may use a project is called.
+const TERMS: [str; 7] = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "LICENCE.md", "COPYING", "LICENSE-MIT"]
+
+priv fn lower(s: str) -> str {
+    let out = ""
+    for c in s.chars() { std.text.push_char(mut out, if c >= 65 && c <= 90 { std.text.Char(c + 32) } else { std.text.Char(c) }) }
+    out
+}
+
+/// Whether a file or folder of this name is worth a look.
+pub fn wanted(name: str, folder: bool) -> bool {
+    if name.starts_with(".") { return false }
+    if folder {
+        for s in SKIP { if name == s { return false } }
+        return true
+    }
+    if name.ends_with(".d.ts") { return false }
+    for m in MADE { if name.contains(m) { return false } }
+    let low = lower(name)
+    for c in CODE { if low.ends_with(c) { return true } }
+    false
+}
+
+/// Whether somebody wrote this: nobody writes lines that are 200 letters long.
+pub fn handmade(text: str) -> bool {
+    let lines: u64 = 1
+    for i in 0..text.len() { if text.byte(i) == '\n' { lines += 1 } }
+    text.len() / lines <= LONG_LINE
+}
+
+/// Adds every file below `dir` to `out`: byte 1, its path, a new line, its text. Files that can't be
+/// read as text are left out.
+priv fn gather(dir: str, path: str, mut out: str, mut files: u64) needs { std.sys.Fs } {
+    let .Ok(list) = (try std.sys.Fs.list(dir)) else { return }
+    for i in 0..list.len() {
+        let name = list[i].name.clone()
+        let folder = list[i].kind == std.sys.FileKind.Dir
+        if !wanted(name, folder) { continue }
+        let full = "$dir/$name"
+        let short = if path.len() == 0 { name.clone() } else { "$path/$name" }
+        if folder { gather(full, short, mut out, mut files); continue }
+        let read: Option<str> = try std.sys.Fs.read_text(full)
+        let .Some(text) = read else { continue }
+        if text.len() >= LARGEST || out.len() > MOST || !handmade(text) { continue }
+        out.push("\x01$short\n")
+        out.push(text)
+        out.push("\n")
+        files += 1
+    }
+}
+
+/// Text that can't end the comment it is in, or be anything else than text.
+pub fn harmless(text: str) -> str { text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") }
+
+/// What a project says about who may use it, which goes into the page with it. That may be one folder up, if this is only a part of it.
+priv fn terms(dir: str, name: str) -> str needs { std.sys.Fs, std.sys.Stdio } {
+    for place in [dir.clone(), "$dir/.."] {
+        for file in TERMS {
+            let read: Option<str> = try std.sys.Fs.read_text("$place/$file")
+            if read is .Some(text) { return "${harmless(name)}\n\n${harmless(text)}\n" }
+        }
+    }
+    std.sys.Stdio.eprintln("$name: no license found, so the page says nothing about it")
+    ""
+}
+
+/// A folder's own name.
+pub fn title(path: str) -> str {
+    let name = "your code"
+    for p in path.split("/") { if p.len() > 0 && p != "." && p != ".." { name = p.clone() } }
+    name
+}
+
+/// A text that can sit between quotes in a script.
+pub fn tame(name: str) -> str {
+    let out = ""
+    for c in name.chars() { if c >= ' ' && c != '\'' && c != '\\' && c != '<' && c != 127 { std.text.push_char(mut out, std.text.Char(c)) } }
+    out
+}
+
+/// The folder, the name and the note in `FOLDER=NAME=WHAT IT IS`, of which only the folder has to be there.
+pub fn parts_of(arg: str) -> (str, str, str) {
+    let parts: Vec<str> = []
+    for p in arg.split("=") { parts.push(p.clone()) }
+    let name = if parts.len() > 1 && parts[1].len() > 0 { parts[1].clone() } else { title(parts[0]) }
+    let note = if parts.len() > 2 { std.text.join(parts.slice(2, parts.len()), "=") } else { "" }
+    (parts[0].clone(), name, note)
+}
+
+priv fn small(bytes: [u8]) -> str { std.enc.base64_str(std.compress.gzip.compress(bytes).view_of(), .Standard) }
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() < 2 {
+        std.sys.Stdio.eprintln("usage: codebasement OUT.html FOLDER[=NAME[=WHAT IT IS]] ...")
+        return 2
+    }
+    let projects = ""
+    // Every page has the game in it.
+    let licenses = terms(".", "CODEBASEMENT")
+    for i in 1..args.len() {
+        let (dir, name, note) = parts_of(args[i])
+        let all = ""
+        let files: u64 = 0
+        gather(dir, "", mut all, mut files)
+        if files == 0 {
+            std.sys.Stdio.eprintln("no code found in $dir")
+            return 1
+        }
+        licenses.push(terms(dir, name))
+        projects.push("{ name: '${tame(name)}', note: '${tame(note)}', data: '${small(std.bytes.of_str(all).view_of())}' },\n")
+        std.sys.Stdio.eprintln("$name: $files files")
+    }
+    try {
+        let game = std.sys.Fs.read(GAME)?
+        let script = ""
+        for s in SCRIPTS { script.push(std.sys.Fs.read_text(s)?) }
+        let page = std.sys.Fs.read_text(PAGE)?.replace("%SCRIPT%", script).replace("%WASM%", small(game.view_of())).replace("/*PROJECTS*/", projects).replace("%LICENSES%", licenses)
+        std.sys.write_text(args[0], page)?
+        std.sys.Stdio.eprintln("Open ${args[0]}")
+        0
+    } catch {
+        std.sys.IoError { path, .. } => { std.sys.Stdio.eprintln("can't read or write $path"); 1 }
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("a file isn't text"); 1 }
+    }
+}

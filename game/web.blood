@@ -1,0 +1,115 @@
+/// What the page calls. All buffers are the caller's.
+namespace codebasement
+
+struct Machine { app: App, art: Painter, w: u64, h: u64 }
+
+/// Starts the game. The picture is at least 480 by 270.
+@export("app_open")
+pub fn app_open(w: u32, h: u32, seed: u64) -> u64 {
+    std.hot.box_new<Machine>(Machine { app: App.new(seed), art: Painter.new(w.to_u64(), h.to_u64()), w: w.to_u64(), h: h.to_u64() })
+}
+
+/// Adds a project that can be chosen: its name, and what it is.
+@export("app_offer")
+pub fn app_offer(handle: u64, name: [u8], note: [u8]) {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return }
+    m.app.offer(std.text.from_utf8_slice(name) ?? "?", std.text.from_utf8_slice(note) ?? "")
+    std.hot.box_put<Machine>(handle, move m)
+}
+
+/// Loads a project: every file, each after a line of byte 1 and its path.
+@export("app_load")
+pub fn app_load(handle: u64, source: [u8], name: [u8]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    m.app.load(source, std.text.from_utf8_slice(name) ?? "your code")
+    let n = m.app.run.floors.len().to_u32()
+    std.hot.box_put<Machine>(handle, move m)
+    n
+}
+
+@export("app_restore")
+pub fn app_restore(handle: u64, text: [u8]) {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return }
+    m.app.restore(std.text.from_utf8_slice(text) ?? "")
+    std.hot.box_put<Machine>(handle, move m)
+}
+
+/// What to remember, as text. Returns its length; an `out` that is too short gets nothing.
+@export("app_save")
+pub fn app_save(handle: u64, mut out: [u8]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let text = m.app.save.write()
+    std.hot.box_put<Machine>(handle, move m)
+    if text.len() <= out.len() { for i in 0..text.len() { out[i] = text.byte(i) } }
+    text.len().to_u32()
+}
+
+/// One frame. `mx` and `my` are a place in the world, 1440 by 810, however large the picture is. An empty `out` draws nothing. The answer says which sounds and what music to play;
+/// its two highest bits are the song.
+@export("app_frame")
+pub fn app_frame(handle: u64, dt: f32, held: u32, mx: f32, my: f32, mut out: [u32]) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let cues = m.app.step(std.f32.clamp(dt, 0.0, 0.034), Input { held, mx, my })
+    if out.len() > 0 { m.art.draw(mut m.app, mut out) }
+    let song = m.app.tune()
+    std.hot.box_put<Machine>(handle, move m)
+    cues | (song << 30)
+}
+
+/// The next thing the page should do, or 0.
+@export("app_ask")
+pub fn app_ask(handle: u64) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let x = if m.app.asks.is_empty() { 0u32 } else { let q = m.app.asks[0]; m.app.asks.reverse(); let _ = m.app.asks.try_pop(); m.app.asks.reverse(); q }
+    std.hot.box_put<Machine>(handle, move m)
+    x
+}
+
+/// How loud: the music for 0, the sounds for 1, from 0 to 10. And for 2 whether things may shake.
+@export("app_loud")
+pub fn app_loud(handle: u64, what: u32) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let x = if what == 0 { m.app.save.music } else if what == 1 { m.app.save.effects } else if m.app.save.shake { 1u64 } else { 0 }
+    std.hot.box_put<Machine>(handle, move m)
+    x.to_u32()
+}
+
+/// What is going on: 0 is a menu, 1 the story, 2 a run, 3 the end of a run, 4 a run that waits behind a menu.
+@export("app_scene")
+pub fn app_scene(handle: u64) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let x: u32 = if m.app.waiting() { 4 } else { match m.app.screen { .Tale => 1, .Play => (if m.app.run.stage is .Dead | .Won { 3 } else { 2 }), _ => 0 } }
+    std.hot.box_put<Machine>(handle, move m)
+    x
+}
+
+/// How the last sounds should be played: 0 is where they came from, from 0 to 1440; 1 how high somebody
+/// dies and 2 how high somebody is hit, in hundredths of the usual.
+@export("app_tone")
+pub fn app_tone(handle: u64, what: u32) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let x = if what == 0 { std.f32.max(m.app.run.ear, 0.0) } else if what == 1 { m.app.run.tone * 100.0 } else { m.app.run.ping * 100.0 }
+    std.hot.box_put<Machine>(handle, move m)
+    x.to_u32()
+}
+
+/// Writes a sound at 32000 samples a second. Returns how many it has; an `out` that is too short gets nothing.
+@export("app_sound")
+pub fn app_sound(which: u32, mut out: [f32]) -> u32 { give(sound(which), mut out) }
+
+/// The echo of the place, for the left ear and the right one.
+@export("app_echo")
+pub fn app_echo(side: u32, mut out: [f32]) -> u32 { give(cellar(side), mut out) }
+
+priv fn give(v: Vec<f32>, mut out: [f32]) -> u32 {
+    if v.len() <= out.len() { for i in 0..v.len() { out[i] = v[i] } }
+    v.len().to_u32()
+}
+
+/// How many samples one round of a song has.
+@export("app_round")
+pub fn app_round(song: u32) -> u32 { round_of(song).to_u32() }
+
+/// Adds one of the 16 bars of one of the 3 layers of a song to the round `out`, which starts out silent.
+@export("app_music")
+pub fn app_music(song: u32, layer: u32, bar: u32, mut out: [f32]) { compose(song, layer, bar.to_u64(), mut out) }

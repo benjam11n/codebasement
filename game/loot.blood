@@ -1,0 +1,264 @@
+/// The packages a project uses, as things to pick up, and commands to run.
+namespace codebasement
+
+/// What an item does. None of them wins a run alone: numbers add up, they don't multiply.
+@derive(Copy, Eq)
+pub enum Effect {
+    Strong, Rapid, Big, Fast, Heart, Range, Double, Split, Home, Pierce, Bounce, Chain, Behind, Burn, Chill, Crit, Orbit, Guard, Slow, Spikes, Quick, Greed, Life, Rage, Thorns
+    Fifth, Burst, Back, Wiggle, Grow, Trail, Bot, Freeze, Small, Map, Glass, Reap, Mirror, Close, Swift
+}
+
+const PLAIN: [Effect; 40] = [
+    Effect.Strong, Effect.Rapid, Effect.Big, Effect.Fast, Effect.Heart, Effect.Range, Effect.Double, Effect.Split, Effect.Home, Effect.Pierce, Effect.Bounce, Effect.Chain
+    Effect.Behind, Effect.Burn, Effect.Chill, Effect.Crit, Effect.Orbit, Effect.Guard, Effect.Slow, Effect.Spikes, Effect.Quick, Effect.Greed, Effect.Life, Effect.Rage, Effect.Thorns
+    Effect.Fifth, Effect.Burst, Effect.Back, Effect.Wiggle, Effect.Grow, Effect.Trail, Effect.Bot, Effect.Freeze, Effect.Small, Effect.Map, Effect.Glass, Effect.Reap, Effect.Mirror, Effect.Close, Effect.Swift
+]
+
+pub struct Loot { pub name: str, pub gives: Effect, pub says: str }
+
+/// Packages that have a joke of their own. A name also covers what comes after a dot, a dash or a slash.
+const KNOWN: [(str, Effect); 156] = [
+    ("react-router", Effect.Bounce), ("react-query", Effect.Home), ("react-dom", Effect.Big), ("react", Effect.Split), ("preact", Effect.Split)
+    ("vue", Effect.Split), ("svelte", Effect.Fast), ("solid-js", Effect.Split), ("next", Effect.Pierce), ("@tanstack", Effect.Home)
+    ("redux", Effect.Orbit), ("@reduxjs", Effect.Orbit), ("zustand", Effect.Orbit), ("jotai", Effect.Chain), ("mobx", Effect.Orbit)
+    ("recoil", Effect.Bounce), ("lodash", Effect.Double), ("ramda", Effect.Double), ("rxjs", Effect.Chain), ("itertools", Effect.Double)
+    ("std.tasks", Effect.Double), ("rayon", Effect.Double), ("axios", Effect.Home), ("requests", Effect.Home), ("graphql", Effect.Home)
+    ("reqwest", Effect.Home), ("std.url", Effect.Home), ("ky", Effect.Home), ("moment", Effect.Slow), ("date-fns", Effect.Slow)
+    ("dayjs", Effect.Slow), ("luxon", Effect.Slow), ("datetime", Effect.Slow), ("time", Effect.Slow), ("std.time", Effect.Slow)
+    ("zod", Effect.Guard), ("yup", Effect.Guard), ("joi", Effect.Guard), ("pydantic", Effect.Guard), ("helmet", Effect.Guard)
+    ("std.sync", Effect.Guard), ("express", Effect.Fast), ("fastify", Effect.Fast), ("hono", Effect.Fast), ("std.path", Effect.Range)
+    ("path", Effect.Range), ("node:path", Effect.Range), ("socket.io", Effect.Chain), ("ws", Effect.Chain), ("firebase", Effect.Burn)
+    ("std.net", Effect.Chain), ("networkx", Effect.Chain), ("three", Effect.Big), ("@radix-ui", Effect.Big), ("radix-ui", Effect.Big)
+    ("tailwindcss", Effect.Chill), ("clsx", Effect.Rapid), ("classnames", Effect.Rapid), ("vite", Effect.Rapid), ("esbuild", Effect.Rapid)
+    ("numpy", Effect.Rapid), ("std.bytes", Effect.Rapid), ("framer-motion", Effect.Fast), ("std.mem", Effect.Rage), ("vitest", Effect.Heart)
+    ("jest", Effect.Heart), ("@testing-library", Effect.Heart), ("pytest", Effect.Heart), ("std.json", Effect.Split), ("fs", Effect.Behind)
+    ("std.sys", Effect.Strong), ("crypto", Effect.Crit), ("std.crypto", Effect.Crit), ("std.rand", Effect.Crit), ("random", Effect.Crit)
+    ("rand", Effect.Crit), ("@sentry", Effect.Life), ("immer", Effect.Life), ("std.text", Effect.Pierce), ("pako", Effect.Big)
+    ("nanoid", Effect.Crit), ("uuid", Effect.Crit), ("tokio", Effect.Quick), ("asyncio", Effect.Quick), ("serde", Effect.Split)
+    ("anyhow", Effect.Thorns), ("thiserror", Effect.Thorns), ("std.hot", Effect.Burn), ("std.num", Effect.Strong), ("std.f32", Effect.Strong)
+    ("math", Effect.Strong), ("os", Effect.Strong), ("sys", Effect.Strong), ("subprocess", Effect.Behind), ("child_process", Effect.Behind)
+    ("chalk", Effect.Burn), ("typing", Effect.Guard), ("flask", Effect.Fast), ("django", Effect.Heart), ("torch", Effect.Burn)
+    ("pandas", Effect.Double), ("sass", Effect.Big), ("stripe", Effect.Greed), ("mermaid", Effect.Chain)
+    ("roughjs", Effect.Wiggle), ("webpack", Effect.Grow), ("electron", Effect.Grow), ("mongodb", Effect.Grow), ("mongoose", Effect.Grow)
+    ("rollup", Effect.Small), ("terser", Effect.Small), ("puppeteer", Effect.Bot), ("playwright", Effect.Bot), ("@playwright", Effect.Bot)
+    ("openai", Effect.Bot), ("@anthropic-ai", Effect.Bot), ("anthropic", Effect.Bot), ("langchain", Effect.Wiggle), ("eslint", Effect.Reap)
+    ("prettier", Effect.Reap), ("gc", Effect.Reap), ("threading", Effect.Freeze), ("multiprocessing", Effect.Bot), ("logging", Effect.Trail)
+    ("winston", Effect.Trail), ("pino", Effect.Trail), ("click", Effect.Swift), ("argparse", Effect.Swift), ("commander", Effect.Swift)
+    ("node-cron", Effect.Swift), ("celery", Effect.Swift), ("prisma", Effect.Map), ("@prisma", Effect.Map), ("typedoc", Effect.Map)
+    ("sqlalchemy", Effect.Map), ("http-proxy", Effect.Mirror), ("cors", Effect.Mirror), ("passport", Effect.Mirror), ("yjs", Effect.Close)
+    ("partykit", Effect.Close), ("dotenv", Effect.Glass), ("cypress", Effect.Fifth), ("husky", Effect.Fifth), ("turbo", Effect.Swift)
+    ("bullmq", Effect.Swift), ("traceback", Effect.Burst), ("re", Effect.Wiggle), ("std.process", Effect.Bot), ("std.fs", Effect.Trail)
+    ("std.io", Effect.Burst), ("std.hash", Effect.Small), ("std.os", Effect.Glass), ("std.env", Effect.Glass), ("std.term", Effect.Fifth)
+    ("std.f64", Effect.Close), ("std.arena", Effect.Reap)
+]
+
+/// What every project has, one for each effect.
+const ALWAYS: [(str, Effect); 40] = [
+    ("sudo", Effect.Strong), ("coffee", Effect.Rapid), ("dark mode", Effect.Big), ("vim keys", Effect.Fast), ("green tests", Effect.Heart), ("second monitor", Effect.Range)
+    ("copy and paste", Effect.Double), ("a second opinion", Effect.Split), ("autocomplete", Effect.Home), ("console.log", Effect.Pierce), ("a boomerang bug", Effect.Bounce)
+    ("a merge conflict", Effect.Chain), ("backwards compatibility", Effect.Behind), ("hot reload", Effect.Burn), ("a code freeze", Effect.Chill), ("it works on my machine", Effect.Crit)
+    ("rubber duck", Effect.Orbit), ("a type checker", Effect.Guard), ("a rate limit", Effect.Slow), ("force push", Effect.Spikes), ("a standing desk", Effect.Quick)
+    ("stock options", Effect.Greed), ("Ctrl+Z", Effect.Life), ("a deadline", Effect.Rage), ("a stack trace", Effect.Thorns)
+    ("a nightly build", Effect.Fifth), ("an unhandled exception", Effect.Burst), ("git reflog", Effect.Back), ("spaghetti code", Effect.Wiggle), ("scope creep", Effect.Grow)
+    ("a hot path", Effect.Trail), ("a CI bot", Effect.Bot), ("a deadlock", Effect.Freeze), ("a minifier", Effect.Small), ("real documentation", Effect.Map)
+    ("a Friday deploy", Effect.Glass), ("a garbage collector", Effect.Reap), ("a reverse proxy", Effect.Mirror), ("pair programming", Effect.Close), ("a cron job", Effect.Swift)
+]
+
+pub fn Effect.says(e: Effect) -> str {
+    match e {
+        .Strong => "a little more damage", .Rapid => "shoot a little faster", .Big => "bigger, heavier shots", .Fast => "run a little faster", .Heart => "one more heart"
+        .Range => "shots fly further, hit harder", .Double => "one more shot, all weaker", .Split => "shots break in two on a hit", .Home => "shots bend towards monsters"
+        .Pierce => "shots go through one monster", .Bounce => "shots bounce once", .Chain => "hits spark to somebody else", .Behind => "also shoots backwards, weakly"
+        .Burn => "shots set things on fire", .Chill => "shots slow down what they hit", .Crit => "1 in 8 shots hits 3x as hard", .Orbit => "a duck that catches shots"
+        .Guard => "blocks a hit every 3 rooms", .Slow => "their shots are slower", .Spikes => "your dash hurts monsters", .Quick => "dash more often"
+        .Fifth => "every 5th shot is a big one", .Burst => "what you kill bursts into shots", .Back => "shots come back to you", .Wiggle => "shots wiggle, and hit harder"
+        .Grow => "shots grow as they fly", .Trail => "your dash leaves a fire", .Bot => "a robot that shoots along", .Freeze => "1 in 10 shots freezes them", .Small => "you are harder to hit"
+        .Map => "you see the whole map", .Glass => "far more damage, one heart less", .Reap => "ends what is nearly dead", .Mirror => "your dash sends shots back"
+        .Close => "more damage up close", .Swift => "commands charge twice as fast"
+        .Greed => "twice as many tokens", .Life => "come back once, on one heart", .Rage => "more damage when nearly dead", .Thorns => "shoot all around when hurt"
+    }
+}
+
+/// The mark on its box.
+pub fn Effect.sign(e: Effect) -> u8 {
+    match e {
+        .Strong => '!', .Rapid => '=', .Big => 'O', .Fast => '>', .Heart => 'v', .Range => '-', .Double => ':', .Split => 'Y', .Home => '@', .Pierce => '|', .Bounce => 'Z', .Chain => '&', .Behind => '<'
+        .Burn => '^', .Chill => '*', .Crit => 'X', .Orbit => 'd', .Guard => '0', .Slow => '~', .Spikes => '#', .Quick => '/', .Greed => '$', .Life => '+', .Rage => '%', .Thorns => 'x'
+        .Fifth => '5', .Burst => 'W', .Back => 'U', .Wiggle => 'S', .Grow => 'G', .Trail => '_', .Bot => 'A', .Freeze => 'I', .Small => 'i', .Map => 'M', .Glass => '?', .Reap => 'R', .Mirror => ')', .Close => 'n', .Swift => 'E'
+    }
+}
+
+/// How often one turns up, and what it costs. The good ones are rare and dear.
+pub fn Effect.rare(e: Effect) -> bool { e is .Double | .Home | .Chain | .Burn | .Guard | .Life | .Orbit | .Heart | .Pierce | .Bot | .Back | .Burst | .Mirror | .Glass }
+
+/// What a package gives. One that nobody has heard of always gives the same.
+pub fn effect_of(name: str) -> Effect {
+    for k in KNOWN {
+        if name == k.0 { return k.1 }
+        if name.starts_with(k.0) && name.len() > k.0.len() { let c = name.byte(k.0.len()); if c == '.' || c == '-' || c == '/' { return k.1 } }
+    }
+    let h: u64 = 7
+    for i in 0..name.len() { h = std.rand.splitmix_mix(h ^ name.byte(i).to_u64()) }
+    PLAIN[h % PLAIN.len()]
+}
+
+/// What you can find in a run: for every effect the project's own packages, or something that every project has.
+pub fn Survey.shelf(s: Survey) -> Vec<Loot> {
+    let out = s.packages()
+    for k in ALWAYS {
+        let there = false
+        for l in out { if l.gives == k.1 { there = true } }
+        // The plain ones are good more than once.
+        if !there || k.1 is .Strong | .Rapid | .Heart { out.push(Loot { name: k.0.clone(), gives: k.1, says: k.1.says() }) }
+    }
+    out
+}
+
+// Commands
+// --------
+
+/// Something to do with E. It has to be charged by clearing rooms.
+@derive(Copy, Eq)
+pub enum Tool { Stash, Revert, Remove, Sleep, Force, Fork, Install, Blame, Push, Kill, Bisect, Chmod }
+
+pub const TOOLS: [Tool; 12] = [Tool.Stash, Tool.Revert, Tool.Remove, Tool.Sleep, Tool.Force, Tool.Fork, Tool.Install, Tool.Blame, Tool.Push, Tool.Kill, Tool.Bisect, Tool.Chmod]
+
+pub fn Tool.name(t: Tool) -> str {
+    match t {
+        .Stash => "git stash", .Revert => "git revert", .Remove => "rm -rf", .Sleep => "sleep 3", .Force => "--force", .Fork => "fork()", .Install => "npm install", .Blame => "git blame"
+        .Push => "git push", .Kill => "kill -9", .Bisect => "git bisect", .Chmod => "chmod -x"
+    }
+}
+pub fn Tool.says(t: Tool) -> str {
+    match t {
+        .Stash => "every shot in the room is gone", .Revert => "get one heart back", .Remove => "hurts everything in the room", .Sleep => "they stop, you don't"
+        .Force => "twice the damage, for six seconds", .Fork => "a second you shoots along", .Install => "drops something, nobody knows what", .Blame => "everything here gets hurt more"
+        .Push => "shoves everything away from you", .Kill => "ends whoever you aim at", .Bisect => "takes half of what they have left", .Chmod => "nobody can shoot, for five seconds"
+    }
+}
+/// How many rooms it takes to charge.
+pub fn Tool.needs(t: Tool) -> u64 { match t { .Stash => 2, .Revert => 6, .Remove => 4, .Sleep => 3, .Force => 3, .Fork => 3, .Install => 5, .Blame => 2, .Push => 2, .Kill => 3, .Bisect => 4, .Chmod => 3 } }
+
+// What you have, as numbers
+// -------------------------
+
+@derive(Copy)
+pub struct Kit {
+    pub damage: f32, pub wait: f32, pub speed: f32, pub size: f32, pub reach: f32, pub rest: f32
+    pub count: u64, pub orbit: u64, pub crit: u64
+    pub slow: f32, pub home: f32, pub burn: f32
+    pub split: bool, pub pierce: bool, pub bounce: bool, pub chain: bool, pub behind: bool, pub chill: bool
+    pub guard: bool, pub spikes: bool, pub greed: bool, pub rage: bool, pub thorns: bool
+    pub bots: u64
+    pub fifth: bool, pub burst: bool, pub back: bool, pub wiggle: bool, pub grow: bool, pub trail: bool, pub freeze: bool, pub small: bool, pub map: bool, pub reap: bool, pub mirror: bool, pub close: bool, pub swift: bool
+}
+
+/// How often you carry something.
+priv fn many(owned: [Effect], what: Effect) -> u64 {
+    let n: u64 = 0
+    for e in owned { if e == what { n += 1 } }
+    n
+}
+priv fn some(owned: [Effect], what: Effect) -> bool { many(owned, what) > 0 }
+priv fn times(owned: [Effect], what: Effect) -> f32 { many(owned, what).to_f32() }
+
+/// Adds up what you carry. Nothing is kept that isn't in the list, so nothing can run away.
+pub fn Kit.of(h: Hero, owned: [Effect]) -> Kit {
+    let count = 1 + std.num.min(many(owned, .Double), 3)
+    // Two shots do 1.3 times the damage of one, three 1.55, four 1.75.
+    let each: f32 = [1.0f32, 0.65, 0.517, 0.4375][count - 1]
+    Kit {
+        damage: h.damage * (1.0 + 0.18 * times(owned, .Strong) + 0.12 * times(owned, .Big) + 0.06 * times(owned, .Range)) * each * (if some(owned, .Wiggle) { 1.15 } else { 1.0 }) * (if some(owned, .Glass) { 1.4 } else { 1.0 })
+        wait: h.wait / (1.0 + 0.15 * times(owned, .Rapid)) * (1.0 + 0.05 * times(owned, .Big)), speed: h.speed * (1.0 + 0.08 * std.f32.min(times(owned, .Fast), 4.0)), size: 1.0 + 0.32 * std.f32.min(times(owned, .Big), 4.0)
+        reach: 1.0 + 0.3 * times(owned, .Range), rest: h.rest * (if some(owned, .Quick) { 0.68 } else { 1.0 }), count, orbit: std.num.min(many(owned, .Orbit), 3), crit: many(owned, .Crit)
+        slow: 1.0 - 0.14 * std.f32.min(times(owned, .Slow), 2.0), home: std.f32.min(times(owned, .Home), 2.0), burn: std.f32.min(times(owned, .Burn), 3.0)
+        split: some(owned, .Split), pierce: some(owned, .Pierce), bounce: some(owned, .Bounce), chain: some(owned, .Chain), behind: some(owned, .Behind), chill: some(owned, .Chill)
+        guard: some(owned, .Guard), spikes: h.spikes || some(owned, .Spikes), greed: some(owned, .Greed), rage: some(owned, .Rage), thorns: some(owned, .Thorns), bots: std.num.min(many(owned, .Bot), 2)
+        fifth: some(owned, .Fifth), burst: some(owned, .Burst), back: some(owned, .Back), wiggle: some(owned, .Wiggle), grow: some(owned, .Grow), trail: some(owned, .Trail), freeze: some(owned, .Freeze), small: some(owned, .Small), map: some(owned, .Map), reap: some(owned, .Reap), mirror: some(owned, .Mirror), close: some(owned, .Close), swift: some(owned, .Swift)
+    }
+}
+
+/// The part of an import that names the package, or nothing for the project's own files.
+priv fn package_in(q: [u8]) -> str {
+    if q.len() < 2 || q[0] == '.' || q[0] == '/' || q[0] == '~' || q[0] == '#' || (q[0] == '@' && q[1] == '/') { return "" }
+    let end: u64 = 0
+    let slashes: u64 = 0
+    let allowed: u64 = if q[0] == '@' { 1 } else { 0 }
+    while end < q.len() {
+        let c = q[end]
+        if c == '/' { if slashes == allowed { break }; slashes += 1 }
+        if c <= ' ' || c == '{' || c == '$' || c == '(' { return "" }
+        end += 1
+    }
+    text_of(q[0..end])
+}
+
+priv fn starts(l: [u8], what: str) -> bool { l.len() >= what.len() && same(l[0..what.len()], what) }
+
+priv fn word_at(l: [u8], from: u64) -> [u8] {
+    let a = std.num.min(from, l.len())
+    while a < l.len() && l[a] == ' ' { a += 1 }
+    let b = a
+    while b < l.len() && (is_word(l[b]) || l[b] == '-') { b += 1 }
+    l[a..b]
+}
+
+/// The packages that `files` use, the most used first.
+pub fn Survey.packages(s: Survey) -> Vec<Loot> {
+    let count: Map<str, u64> = Map.new()
+    for f in 0..s.files.len() {
+        let path = s.files[f].path.clone()
+        let py = path.ends_with(".py")
+        let rust = path.ends_with(".rs")
+        let blood = path.ends_with(".blood")
+        for i in 0..s.files[f].starts.len() {
+            let l = s.files[f].line(i)
+            let name = ""
+            if blood {
+                for k in 0..l.len() {
+                    if l[k] != 's' || k + 5 > l.len() || !same(l[k..k + 4], "std.") || (k > 0 && (is_word(l[k - 1]) || l[k - 1] == '.')) { continue }
+                    let w = word_at(l, k + 4)
+                    if w.len() > 2 && w[0] >= 'a' { name = "std.${text_of(w)}" }
+                    break
+                }
+            } else if py {
+                if starts(l, "import ") { name = text_of(word_at(l, 7)) } else if starts(l, "from ") { name = text_of(word_at(l, 5)) }
+            } else if rust {
+                if starts(l, "use ") { name = text_of(word_at(l, 4)) }
+                if name == "crate" || name == "self" || name == "super" { name = "" }
+            } else if has(l, "from ") || has(l, "require(") || has(l, "import ") {
+                for t in tokens(l) { if t.hue == Hue.Text && t.to > t.from + 2 { name = package_in(l[t.from + 1..t.to - 1]) } }
+            }
+            if name.len() < 2 { continue }
+            let n = count.lookup_str(name) ?? 0
+            count.insert(move name, n + 1)
+        }
+    }
+    // A file of the project's own is not a package.
+    let own: Map<str, bool> = Map.new()
+    for f in s.files { own.insert(stem(f.path), true) }
+    let names = count.keys()
+    let scope = ""
+    let out: Vec<Loot> = []
+    let used: Vec<u64> = []
+    for n in names { used.push(count.lookup_str(n) ?? 0) }
+    while out.len() < 30 {
+        let best: u64 = 0
+        let at: u64 = 0
+        for i in 0..used.len() { if used[i] > best { best = used[i]; at = i } }
+        if best == 0 { break }
+        used[at] = 0
+        let n = names[at].clone()
+        if own.lookup_str(n).is_some() { continue }
+        // Many packages of one maker are the project's own. One of them is enough.
+        if n.byte(0) == '@' {
+            let maker = ""
+            for i in 0..n.len() { if n.byte(i) == '/' { maker = n[0..i].clone(); break } }
+            if maker.len() > 0 && maker == scope { continue }
+            scope = move maker
+        }
+        let gives = effect_of(n)
+        out.push(Loot { name: move n, gives, says: gives.says() })
+    }
+    out
+}

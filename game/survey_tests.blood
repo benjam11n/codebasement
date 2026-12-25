@@ -1,0 +1,77 @@
+namespace codebasement
+
+priv fn read(files: [(str, str)]) -> Survey {
+    let all: Vec<u8> = []
+    for f in files { for b in std.bytes.of_str("\x01${f.0}\n${f.1}\n") { all.push(b) } }
+    Survey.read(all.view_of())
+}
+
+priv fn named(s: Survey, name: str) -> u64 {
+    for i in 0..s.blocks.len() { if s.blocks[i].name == name { return i } }
+    assert name == ""
+    0
+}
+
+const SAME: str = "(dir) {\n  const a = 1\n  const b = 2\n  if (a < b) {\n    make(dir)\n  }\n  return a\n}\n"
+
+test "it finds functions, who uses them, and where it starts, in TypeScript" {
+    let app = "import { load } from './load'\n\nexport function main() {\n  // TODO: show errors\n  const x = load(1)\n  return x\n}\n\nfunction ensure${SAME}\nensure('a')\n"
+    let load = "export const load = async (id) => {\n  await ready(id)\n  return id\n}\n\nfunction ready(id) {\n  return id\n}\n\nfunction dusty(id) {\n  // ready\n  return id\n}\n\nfunction ensureToo${SAME}\nensureToo('b')\n"
+    let s = read([("src/App.tsx", app), ("src/load.ts", load), ("src/load.test.ts", "dusty(1)\n")])
+    let a = named(s, "main")
+    assert s.blocks[a].kind == Kind.Call && s.blocks[a].lines() == 5
+    let l = named(s, "load")
+    assert s.blocks[l].kind == Kind.Call && s.blocks[l].uses >= 1
+    assert s.blocks[named(s, "ready")].uses == 1
+    let d = named(s, "dusty")
+    assert s.blocks[d].uses == 0
+    assert s.blocks[named(s, "ensure")].copied && s.blocks[named(s, "ensureToo")].copied && !s.blocks[a].copied
+    assert s.links.len() == 1 && s.links[0].target == l
+    assert (s.entry ?? 99) == 0 && s.files[0].path == "src/App.tsx" && s.files[1].users == 1
+}
+
+test "Python and Go functions have names too" {
+    let s = read([("a.py", "import os\n\ndef first(a):\n    return a\n\n\nclass Thing:\n    x = 1\n"), ("b.go", "package b\n\nfunc (t *Thing) Run(a int) int {\n\treturn a\n}\n\nfunc Free() {\n}\n")])
+    assert s.blocks[named(s, "first")].kind == Kind.Call
+    assert s.blocks[named(s, "Thing")].kind == Kind.Shape
+    assert s.blocks[named(s, "Run")].lines() == 3
+    assert named(s, "Free") > 0
+}
+
+test "the short name of a file" {
+    assert stem("src/ui/button.tsx") == "button" && stem("App.text.ts") == "App.text"
+    assert stem("src/button/index.tsx") == "button/index"
+    assert stem("main.blood") == "main"
+}
+
+test "many files need no more memory than there is in them" {
+    let files: Vec<(str, str)> = []
+    for i in 0..3000u64 { files.push(("src/f$i.ts", "export function thing$i(a) {\n  return other$i(a)\n}\n")) }
+    let s = read(files)
+    assert s.files.len() == 3000 && s.blocks.len() == 3000
+}
+
+test "nothing at all is fine" {
+    assert read([]).entry.is_none()
+    assert read([("a.ts", "")]).entry.is_none()
+}
+
+test "a long class is cut into its methods, and what they use counts" {
+    let t = "const helper = (a) => {\n  return a\n}\n\nexport class Big {\n  x = 1\n\n"
+    for i in 0..30u64 { t.push("  run_$i(a) {\n    return helper(a + $i)\n  }\n\n") }
+    t.push("}\n")
+    let s = read([("a.ts", t)])
+    assert s.blocks[named(s, "helper")].uses == 30
+    assert s.blocks[named(s, "run_7")].lines() == 3
+    let lines: u64 = 0
+    for b in 0..s.blocks.len() { lines += s.blocks[b].lines() }
+    assert lines >= 3 + 2 + 90
+}
+
+test "a function can have a name in any language" {
+    let s = read([("a.ts", "export function größe(a) {\n  return 日本語(a)\n}\n\nfunction 日本語(a) {\n  return a\n}\n"), ("b.py", "def путь(a):\n    return a\n")])
+    let names: Vec<str> = []
+    for b in s.blocks { if b.kind == Kind.Call { names.push(b.name.clone()) } }
+    assert names.len() == 3 && names[0] == "größe" && names[1] == "日本語" && names[2] == "путь"
+    assert s.blocks[1].uses == 1
+}

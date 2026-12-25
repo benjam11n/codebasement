@@ -1,0 +1,7 @@
+/// Puts projects, with the game, into one page.
+Package {
+    name: "pack"
+    version: "1.0.0"
+    entry: "pack.main"
+    caps: [.Fs, .Stdio, .Env]
+}

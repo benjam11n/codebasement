@@ -1,0 +1,395 @@
+/// Everything that flies: shots, letters, sparks, rings and explosions.
+namespace codebasement
+
+pub const RED: u32 = ROSE
+pub const GOLD: u32 = SUN
+pub const EMBER: u32 = FLAME
+pub const SHOTS: u32 = AQUA
+pub const PALE: u32 = FOG
+
+/// Anything that flies in a straight line and hurts: a character.
+@derive(Copy)
+pub struct Dart {
+    pub x: f32, pub y: f32, pub vx: f32, pub vy: f32
+    pub ch: u8, pub mine: bool, pub life: f32, pub r: f32
+    pub power: f32, pub crit: bool, pub big: bool
+    pub bounces: u64, pub pierces: u64, pub small: bool, pub from: u64
+    /// Seconds until it can hurt again, for one that goes through things.
+    pub cool: f32
+    /// How often it still comes back to you.
+    pub turns: u64
+    /// How long it has been on its way.
+    pub gone: f32
+}
+
+pub fn Run.spray(mut r: Run, x: f32, y: f32, n: u64, speed: f32, colour: u32) {
+    for _ in 0..n {
+        if r.sparks.len() > 600 { return }
+        let (s, c) = std.f32.sin_cos(r.dice.between(0.0, 6.2831853))
+        let v = speed * r.dice.between(0.2, 1.0)
+        r.sparks.push(Spark { x, y, vx: c * v, vy: s * v, life: r.dice.between(0.15, 0.55), colour })
+    }
+}
+
+/// Throws a letter up from a point. It comes down somewhere near and stays there.
+pub fn Run.letter_at(mut r: Run, x: f32, y: f32, ch: u8, hue: Hue, power: f32) {
+    if r.flecks.len() > 1600 || ch <= ' ' { return }
+    let (s, c) = std.f32.sin_cos(r.dice.between(0.0, 6.2831853))
+    let v = power * r.dice.between(0.15, 1.0)
+    r.flecks.push(Fleck { x, y, z: r.dice.between(4.0, 22.0), vx: c * v, vy: s * v * 0.8, vz: r.dice.between(40.0, 230.0), ch, hue, rest: false })
+}
+
+/// An enemy's shot. A big one is slower to come and easier to see.
+pub fn Run.fire(mut r: Run, x: f32, y: f32, angle: f32, speed: f32, ch: u8, from: u64) { r.lob(x, y, angle, speed, ch, from, false) }
+
+pub fn Run.lob(mut r: Run, x: f32, y: f32, angle: f32, speed: f32, ch: u8, from: u64, big: bool) {
+    if r.darts.len() > 700 || r.hush > 0.0 { return }
+    r.ear = x
+    let v = speed * 1.25 * r.kit.slow * r.level.haste()
+    let (s, c) = std.f32.sin_cos(angle)
+    r.darts.push(Dart {
+        x, y, vx: c * v, vy: s * v, ch: if ch > ' ' && ch < 127 { ch } else { '*' }, mine: false, life: 7.0, r: if big { 9.0 } else { 5.0 }, power: 1.0, crit: false, big
+        bounces: 0, pierces: 0, small: false, from, cool: 0.0, turns: 0, gone: 0.0
+    })
+}
+
+fn Run.fly(mut r: Run, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let (hw, hh) = r.half()
+    let i: u64 = 0
+    while i < r.darts.len() {
+        let d = r.darts[i]
+        // Their shots sleep with them.
+        if !d.mine && r.still > 0.0 { i += 1; continue }
+        d.life -= dt
+        d.cool -= dt
+        if d.mine && r.kit.home > 0.0 {
+            if r.nearest(d.x, d.y, 170.0 + 60.0 * r.kit.home) is .Some(p) {
+                let a = std.f32.atan2(p.y - d.y, p.x - d.x)
+                let v = std.f32.sqrt(d.vx * d.vx + d.vy * d.vy)
+                let (s, c) = std.f32.sin_cos(a)
+                d.vx = chase(d.vx, c * v, 2.4 + 1.8 * r.kit.home, dt)
+                d.vy = chase(d.vy, s * v, 2.4 + 1.8 * r.kit.home, dt)
+            }
+        }
+        d.x += d.vx * dt
+        d.y += d.vy * dt
+        d.gone += dt
+        let gone = d.life <= 0.0
+        // On its way back to you, over everything.
+        let home = d.mine && d.turns == 1
+        if d.mine && !d.small {
+            if r.kit.grow { d.r = std.f32.min(d.r + 9.0 * dt, 15.0); d.power *= 1.0 + 0.75 * dt }
+            if r.kit.wiggle && !home { let w = std.f32.cos(d.gone * 20.0) * 250.0 * dt; let v = std.f32.max(std.f32.sqrt(d.vx * d.vx + d.vy * d.vy), 1.0); d.x -= d.vy / v * w; d.y += d.vx / v * w }
+            if home {
+                let q = std.f32.max(std.f32.sqrt((r.me.x - d.x) * (r.me.x - d.x) + (r.me.y - d.y) * (r.me.y - d.y)), 1.0)
+                d.vx = (r.me.x - d.x) / q * 600.0
+                d.vy = (r.me.y - d.y) / q * 600.0
+                if q < 16.0 { gone = true }
+            }
+            if d.turns == 2 && gone { d.turns = 1; d.life = 1.4; d.cool = 0.0; gone = false }
+        }
+        // A dash sends their shots back.
+        if !d.mine && r.kit.mirror && r.me.dash > 0.0 && (d.x - r.me.x) * (d.x - r.me.x) + (d.y - r.me.y) * (d.y - r.me.y) < 34.0 * 34.0 {
+            let to = if r.nearest(d.x, d.y, 900.0) is .Some(p) { std.f32.atan2(p.y - d.y, p.x - d.x) } else { std.f32.atan2(-d.vy, -d.vx) }
+            let (s, c) = std.f32.sin_cos(to)
+            d.mine = true
+            d.small = true
+            d.vx = c * 520.0
+            d.vy = s * 520.0
+            d.life = 1.3
+            d.power = r.hero.damage * 1.6
+            d.r = 6.0
+            r.spray(d.x, d.y, 5, 150.0, SHOTS)
+            cues |= TINK
+        }
+        if gone && d.mine { r.spray(d.x, d.y, 2, 60.0, SHOTS) }
+        let wall_x = std.f32.abs(d.x - MID_X) > hw + 3.0
+        let wall_y = std.f32.abs(d.y - MID_Y) > hh + 3.0
+        let rock = r.blocked(d.x, d.y)
+        if home && !(wall_x || wall_y) {} else if wall_x || wall_y || rock {
+            if d.mine && (wall_x || wall_y) { cues |= r.chip(d.x, d.y) }
+            if d.mine && d.bounces > 0 {
+                d.bounces -= 1
+                let back = Point { x: d.x - d.vx * dt * 1.5, y: d.y }
+                if wall_x || (rock && !r.blocked(back.x, back.y)) { d.vx = -d.vx } else { d.vy = -d.vy }
+                d.x += d.vx * dt * 1.5
+                d.y += d.vy * dt * 1.5
+            } else if d.turns == 2 { d.turns = 1; d.life = 1.4; d.x -= d.vx * dt * 1.5; d.y -= d.vy * dt * 1.5 } else { gone = true; r.spray(d.x, d.y, 3, 90.0, if d.mine { SHOTS } else { RED }) }
+        }
+        // Whoever hits it, it burns.
+        if !gone && d.cool <= 0.0 {
+            for k in 0..r.floor.chambers[r.room].barrels.len() {
+                let b = r.floor.chambers[r.room].barrels[k]
+                if (b.x - d.x) * (b.x - d.x) + (b.y - 4.0 - d.y) * (b.y - 4.0 - d.y) > (12.0 + d.r) * (12.0 + d.r) { continue }
+                r.floor.chambers[r.room].barrels[k].hp -= if d.mine { 1.0 } else { 0.5 }
+                gone = true
+                r.spray(d.x, d.y, 4, 110.0, EMBER)
+                cues |= TINK
+                break
+            }
+        }
+        if !gone && d.mine && d.cool <= 0.0 {
+            let hit = r.wound(d)
+            cues |= hit
+            if hit != 0 { d.cool = 0.13; if d.pierces > 0 { d.pierces -= 1; d.power *= 0.7 } else if d.turns == 2 { d.turns = 1; d.life = 1.4; d.power *= 0.7 } else { gone = true } }
+        } else if !gone && !d.mine && r.stage == Stage.Play {
+            // Ducks that circle you catch shots.
+            for k in 0..r.kit.orbit {
+                let p = r.friend(k)
+                if std.f32.abs(p.x - d.x) < 11.0 && std.f32.abs(p.y - d.y) < 11.0 { gone = true; r.spray(d.x, d.y, 4, 100.0, GOLD); cues |= TINK }
+            }
+            let dx = d.x - r.me.x
+            let dy = d.y - (r.me.y - 3.0)
+            let near = (if r.kit.small { 2.4 } else { HURTS }) + d.r * 0.6
+            if !gone && dx * dx + dy * dy < near * near && r.me.safe <= 0.0 { cues |= r.harm(d.from, d.x, d.y); gone = true }
+        }
+        // A hit can clear the room of shots.
+        if i >= r.darts.len() { break }
+        if gone {
+            let last = r.darts.len() - 1
+            r.darts[i] = r.darts[last]
+            r.darts.truncate(last)
+        } else {
+            r.darts[i] = d
+            i += 1
+        }
+    }
+    cues
+}
+
+pub fn Run.friend(r: Run, k: u64) -> Point {
+    let (s, c) = std.f32.sin_cos(r.clock * 2.8 + k.to_f32() * 6.2831853 / std.num.max(r.kit.orbit, 1).to_f32())
+    Point { x: r.me.x + c * 34.0, y: r.me.y - 4.0 + s * 34.0 }
+}
+
+/// The enemy nearest to a point.
+pub fn Run.nearest(r: Run, x: f32, y: f32, within: f32) -> Option<Point> {
+    let best = within
+    let at: Option<Point> = .None
+    for b in r.beasts {
+        if b.gone > 0.5 || b.age < -0.3 { continue }
+        let d = std.f32.sqrt((b.x - x) * (b.x - x) + (b.y - y) * (b.y - y)) - b.r
+        if d < best { best = d; at = .Some(Point { x: b.x, y: b.y }) }
+    }
+    if r.boss is .Some(b) {
+        if b.hp > 0.0 {
+            let p = b.heart()
+            let d = std.f32.sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)) - 50.0
+            if d < best { at = .Some(p) }
+        }
+    }
+    at
+}
+
+/// One of your shots against everybody. Returns what there is to hear, or 0 if it missed.
+fn Run.wound(mut r: Run, d: Dart) -> u32 {
+    let more: f32 = if r.blamed { 1.5 } else { 1.0 }
+    // Up close it hurts more.
+    if r.kit.close && (d.x - r.me.x) * (d.x - r.me.x) + (d.y - r.me.y) * (d.y - r.me.y) < 150.0 * 150.0 { more *= 1.4 }
+    for i in 0..r.beasts.len() {
+        let dx = r.beasts[i].x - d.x
+        let dy = r.beasts[i].y - d.y
+        let reach = r.beasts[i].r + d.r
+        if dx * dx + dy * dy > reach * reach || r.beasts[i].gone > 0.6 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
+        let v = std.f32.max(std.f32.sqrt(d.vx * d.vx + d.vy * d.vy), 1.0)
+        // A shield catches what comes from the front.
+        if r.beasts[i].shield > 0 && r.beasts[i].faces(d.x, d.y) { return r.dent(i, d) }
+        let push = 78.0 * 16.0 / r.beasts[i].r * if r.beasts[i].traits.breed == Breed.Brute { 0.25 } else { 1.0 }
+        r.beasts[i].vx += d.vx / v * push
+        r.beasts[i].vy += d.vy / v * push
+        if r.kit.burn > 0.0 { r.beasts[i].burning = 2.2 }
+        if r.kit.chill { r.beasts[i].cold = 1.4 }
+        if r.kit.freeze && !d.small && r.dice.roll() < 0.10 { r.beasts[i].frozen = 1.5; r.spray(d.x, d.y, 12, 150.0, AQUA) }
+        let cues = r.hit(i, d.power * more, d.x, d.y, d.crit)
+        if r.kit.chain && !d.small { cues |= r.jump(i, d.power * more * 0.35) }
+        r.splinter(d)
+        return cues
+    }
+    if r.boss_hit(d.x, d.y, d.r) is .Some(open) {
+        r.splinter(d)
+        if !open { r.spray(d.x, d.y, 5, 130.0, PALE); return TINK }
+        return r.hurt_boss(d.power * more, d.x, d.y)
+    }
+    0
+}
+
+/// A shot that splits goes on as two smaller ones.
+fn Run.splinter(mut r: Run, d: Dart) {
+    if !r.kit.split || d.small { return }
+    let a = std.f32.atan2(d.vy, d.vx)
+    for t in [0.9f32, -0.9] {
+        let (s, c) = std.f32.sin_cos(a + t)
+        r.darts.push(Dart {
+            x: d.x + c * 26.0, y: d.y + s * 26.0, vx: c * 380.0, vy: s * 380.0, ch: ',', mine: true, life: 0.35, r: d.r * 0.7, power: d.power * 0.3, crit: false, big: false
+            bounces: 0, pierces: 0, small: true, from: 0, cool: 0.0, turns: 0, gone: 0.0
+        })
+    }
+}
+
+/// Sparks over to the enemy next to one that was hit.
+fn Run.jump(mut r: Run, i: u64, power: f32) -> u32 {
+    let best: f32 = 140.0
+    let to = r.beasts.len()
+    for k in 0..r.beasts.len() {
+        if k == i || r.beasts[k].gone > 0.6 || r.beasts[k].age < 0.0 || r.beasts[k].hp <= 0.0 { continue }
+        let d = std.f32.sqrt((r.beasts[k].x - r.beasts[i].x) * (r.beasts[k].x - r.beasts[i].x) + (r.beasts[k].y - r.beasts[i].y) * (r.beasts[k].y - r.beasts[i].y))
+        if d < best { best = d; to = k }
+    }
+    if to == r.beasts.len() { return 0 }
+    for s in 0..9u64 {
+        let t = s.to_f32() / 8.0
+        r.sparks.push(Spark { x: mix(r.beasts[i].x, r.beasts[to].x, t), y: mix(r.beasts[i].y, r.beasts[to].y, t), vx: r.dice.between(-40.0, 40.0), vy: r.dice.between(-40.0, 40.0), life: 0.25, colour: SHOTS })
+    }
+    r.hit(to, power, r.beasts[to].x, r.beasts[to].y, false)
+}
+
+fn Run.waves(mut r: Run, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let i: u64 = 0
+    while i < r.rings.len() {
+        let w = r.rings[i]
+        w.r += w.speed * dt
+        let dx = r.me.x - w.x
+        let dy = r.me.y - w.y
+        if !w.hit && std.f32.abs(std.f32.sqrt(dx * dx + dy * dy) - w.r) < 8.0 && r.me.safe <= 0.0 && r.stage == Stage.Play {
+            w.hit = true
+            cues |= r.harm(r.floor.boss, w.x, w.y)
+        }
+        if i >= r.rings.len() { break }
+        r.rings[i] = w
+        if w.r > w.far {
+            let last = r.rings.len() - 1
+            r.rings[i] = r.rings[last]
+            r.rings.truncate(last)
+        } else { i += 1 }
+    }
+    cues
+}
+
+/// What has been shot at long enough burns for a moment, then goes off.
+fn Run.fuses(mut r: Run, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let i: u64 = 0
+    while i < r.floor.chambers[r.room].barrels.len() {
+        let b = r.floor.chambers[r.room].barrels[i]
+        if b.hp > 0.0 { i += 1; continue }
+        if b.lit == 0.0 { cues |= WARN }
+        b.lit += dt
+        r.floor.chambers[r.room].barrels[i] = b
+        if r.dice.roll() < 0.5 { r.spray(b.x, b.y - 12.0, 1, 80.0, GOLD) }
+        if b.lit < 0.5 { i += 1; continue }
+        let _ = pluck(mut r.floor.chambers[r.room].barrels, i)
+        cues |= r.explode(b.x, b.y, 74.0, 15.0 + 8.0 * r.depth.to_f32(), BOOM[b.word])
+    }
+    cues
+}
+
+/// Hurts everybody near, you too, and takes piles of code and thin walls with it.
+pub fn Run.explode(mut r: Run, x: f32, y: f32, size: f32, power: f32, word: str) -> u32 {
+    let cues = BLAST
+    r.shake = std.f32.max(r.shake, 1.1)
+    r.freeze = std.f32.max(r.freeze, 0.05)
+    r.spray(x, y, 60, 420.0, EMBER)
+    r.spray(x, y, 30, 260.0, GOLD)
+    r.puffs.push(Puff { x, y, r: size, age: 0.0, colour: EMBER })
+    for i in 0..18u64 { r.letter_at(x, y - 6.0, word.byte(i % word.len()), .Number, 260.0) }
+    for i in 0..r.beasts.len() {
+        let d = std.f32.sqrt((r.beasts[i].x - x) * (r.beasts[i].x - x) + (r.beasts[i].y - y) * (r.beasts[i].y - y)) - r.beasts[i].r
+        if d < size && r.beasts[i].age >= 0.0 && r.beasts[i].hp > 0.0 { r.beasts[i].shield = 0; cues |= r.hit(i, power, r.beasts[i].x, r.beasts[i].y, false) }
+    }
+    for k in 0..r.floor.chambers[r.room].barrels.len() {
+        let b = r.floor.chambers[r.room].barrels[k]
+        if (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y) < size * size * 1.3 { r.floor.chambers[r.room].barrels[k].hp = 0.0 }
+    }
+    let i: u64 = 0
+    while i < r.floor.chambers[r.room].rocks.len() {
+        let q = r.floor.chambers[r.room].rocks[i]
+        let dx = std.f32.clamp(x, q.x, q.x + q.w) - x
+        let dy = std.f32.clamp(y, q.y, q.y + q.h) - y
+        if dx * dx + dy * dy > size * size * 0.45 { i += 1; continue }
+        let _ = pluck(mut r.floor.chambers[r.room].rocks, i)
+        let file = r.floor.chambers[r.room].file
+        for k in 0..3u64 {
+            let n = r.survey.files[file].starts.len()
+            let l = r.survey.files[file].line((q.row + k) % n)
+            let some: Vec<u8> = []
+            for t in tokens(l) { for u in t.from..t.to { if some.len() < 14 && l[u] > ' ' { some.push(l[u]) } } }
+            for c in some { r.letter_at(q.x + r.dice.between(0.0, q.w), q.y + r.dice.between(0.0, q.h), c, .Name, 190.0) }
+        }
+    }
+    cues |= r.breach(x, y, size)
+    let d = std.f32.sqrt((r.me.x - x) * (r.me.x - x) + (r.me.y - y) * (r.me.y - y))
+    if d < size * 0.8 { let h = r.harm(r.floor.boss, x, y); if h != 0 { r.bang = word.clone() }; cues |= h }
+    cues
+}
+
+/// A shot at a wall that hides something takes a piece out of it.
+fn Run.chip(mut r: Run, x: f32, y: f32) -> u32 {
+    for w in 0..4u64 {
+        let left = r.floor.chambers[r.room].cracks[w]
+        if left == 0 { continue }
+        let side = if WAY[w].0 != 0 { std.f32.abs(y - MID_Y) } else { std.f32.abs(x - MID_X) }
+        let out = if WAY[w].0 != 0 { (x - MID_X) * WAY[w].0.to_f32() } else { (y - MID_Y) * WAY[w].1.to_f32() }
+        if side > GAP + 8.0 || out < 60.0 { continue }
+        r.floor.chambers[r.room].cracks[w] = left - 1
+        r.spray(x, y, 8, 150.0, PALE)
+        if left == 1 { return r.reveal(w) }
+        return TINK
+    }
+    0
+}
+
+fn Run.breach(mut r: Run, x: f32, y: f32, size: f32) -> u32 {
+    let (hw, hh) = r.half()
+    for w in 0..4u64 {
+        if r.floor.chambers[r.room].cracks[w] == 0 { continue }
+        let dx = MID_X + WAY[w].0.to_f32() * hw - x
+        let dy = MID_Y + WAY[w].1.to_f32() * hh - y
+        if dx * dx + dy * dy < size * size * 2.2 { return r.reveal(w) }
+    }
+    0
+}
+
+fn Run.reveal(mut r: Run, w: u64) -> u32 {
+    let (hw, hh) = r.half()
+    let to = r.floor.chambers[r.room].ways[w] - 1
+    r.floor.chambers[r.room].cracks[w] = 0
+    r.floor.chambers[to].cracks[(w + 2) % 4] = 0
+    r.floor.chambers[to].known = true
+    r.shake = 0.8
+    r.spray(MID_X + WAY[w].0.to_f32() * hw, MID_Y + WAY[w].1.to_f32() * hh, 50, 300.0, PALE)
+    r.tell("There is a file behind the wall")
+    BLAST
+}
+
+fn Run.fall(mut r: Run, dt: f32) {
+    let (hw, hh) = r.half()
+    for i in 0..r.flecks.len() {
+        let f = r.flecks[i]
+        if f.rest { continue }
+        f.vz -= 620.0 * dt
+        f.x += f.vx * dt
+        f.y += f.vy * dt
+        f.z += f.vz * dt
+        if std.f32.abs(f.x - MID_X) > hw - 3.0 { f.x = std.f32.clamp(f.x, MID_X - hw + 3.0, MID_X + hw - 3.0); f.vx = -f.vx * 0.5 }
+        if std.f32.abs(f.y - MID_Y) > hh - 3.0 { f.y = std.f32.clamp(f.y, MID_Y - hh + 3.0, MID_Y + hh - 3.0); f.vy = -f.vy * 0.5 }
+        if f.z <= 0.0 {
+            f.z = 0.0
+            if f.vz < -90.0 { f.vz = -f.vz * 0.35; f.vx *= 0.5; f.vy *= 0.5 } else { f.rest = true }
+        }
+        r.flecks[i] = f
+    }
+    for s in mut r.sparks {
+        s.life -= dt
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        s.vx = chase(s.vx, 0.0, 3.0, dt)
+        s.vy = chase(s.vy, 0.0, 3.0, dt)
+    }
+    r.sparks.retain { s => s.life > 0.0 }
+    for p in mut r.puffs { p.age += dt }
+    r.puffs.retain { p => p.age < 0.5 }
+    for p in mut r.pips { p.age += dt; p.y -= 34.0 * dt }
+    r.pips.retain { p => p.age < 0.7 }
+}

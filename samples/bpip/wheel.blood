@@ -1,0 +1,1438 @@
+namespace bpip
+
+pub struct WheelInstallOptions {
+    pub target_dir: Option<str> = .None
+    pub prefix_dir: Option<str> = .None
+    pub root_dir: Option<str> = .None
+    pub user_install: bool = false
+    pub compile_pyc: bool = true
+    pub requested: bool = true
+    pub direct_url: Option<DirectUrl> = .None
+    pub installer_name: str = "pip"
+    pub cache_dir: str = ""
+    pub collect_py_files: bool = false
+    pub use_pyc_tag: str = ""
+}
+
+pub struct WheelInstallResult {
+    pub name: str
+    pub version: str
+    pub dist_info_dir: str
+    pub installed_files: Vec<str>
+    pub script_files: Vec<str>
+}
+
+@derive(Eq, Show)
+pub struct WheelError {
+    pub path: str
+    pub message: str
+}
+
+/// Generous ZIP limits so large wheels (e.g. numpy, scipy, torch, llvm) never fail default caps.
+pub fn wheel_zip_options() -> zip.Options {
+    zip.Options {
+        max_entries: 131_072
+        max_archive_bytes: 1_073_741_824
+        max_entry_bytes: 536_870_912
+        max_inflated_bytes: 2_147_483_648
+        max_inflate_bytes: 536_870_912
+    }
+}
+
+priv struct InstallScheme {
+    pub purelib: str
+    pub platlib: str
+    pub headers: str
+    pub scripts: str
+    pub data: str
+}
+
+priv fn python_major_minor(version: str) -> str {
+    let parts = version.trim().split(".")
+    if parts.len() >= 2 {
+        "${parts[0]}.${parts[1]}"
+    } else if parts.len() == 1 && !parts[0].is_empty() {
+        parts[0].clone()
+    } else {
+        "3"
+    }
+}
+
+priv fn apply_root_dir(root: str, path: str) -> str {
+    let stripped = path.clone()
+    while stripped.starts_with("/") {
+        let rest: view str = stripped[1..stripped.len()]
+        stripped = rest.to_owned()
+    }
+    std.path.join(root, stripped)
+}
+
+priv fn compute_scheme(env: PythonEnv, opts: WheelInstallOptions, dist_name: str) -> InstallScheme {
+    let purelib = env.purelib.clone()
+    let platlib = env.platlib.clone()
+    let headers = env.headers.clone()
+    let scripts = env.scripts.clone()
+    let data = env.data.clone()
+
+    if opts.target_dir is .Some(target) {
+        let norm_target = std.path.normalize(target)
+        purelib = norm_target.clone()
+        platlib = norm_target.clone()
+        scripts = std.path.join(norm_target, "bin")
+        headers = std.path.join(norm_target, "include")
+        data = norm_target
+    } else if opts.prefix_dir is .Some(prefix) {
+        let norm_prefix = std.path.normalize(prefix)
+        let mm = python_major_minor(env.version)
+        let site = std.path.join(norm_prefix, "lib/python$mm/site-packages")
+        purelib = site.clone()
+        platlib = site
+        scripts = std.path.join(norm_prefix, "bin")
+        headers = std.path.join(norm_prefix, "include/python$mm")
+        data = norm_prefix
+    } else if opts.user_install {
+        purelib = env.user_site.clone()
+        platlib = env.user_site.clone()
+        scripts = env.user_scripts.clone()
+        let user_base = (try std.path.parent(env.user_scripts)).ok() ?? env.data.clone()
+        headers = std.path.join(user_base, "include")
+        data = user_base
+    }
+
+    if !dist_name.is_empty() && !headers.is_empty() {
+        headers = std.path.join(headers, wheel_escaped_name(dist_name))
+    }
+
+    if opts.root_dir is .Some(root) {
+        let norm_root = std.path.normalize(root)
+        purelib = apply_root_dir(norm_root, purelib)
+        platlib = apply_root_dir(norm_root, platlib)
+        headers = apply_root_dir(norm_root, headers)
+        scripts = apply_root_dir(norm_root, scripts)
+        data = apply_root_dir(norm_root, data)
+    }
+
+    InstallScheme { purelib, platlib, headers, scripts, data }
+}
+
+priv fn ensure_dir(dir: str, mut created: Set<str>) needs { std.sys.Fs } fails { WheelError } {
+    if dir.is_empty() || created.contains(dir) {
+        return
+    }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+    } catch {
+        std.sys.IoError { kind, path } => fail WheelError {
+            path: path.clone()
+            message: "failed to create directory '$dir': ${kind.message()}"
+        }
+    }
+    let _ = created.insert(dir.clone())
+}
+
+priv fn is_safe_archive_path(path: str) -> bool {
+    if path.is_empty() || path.starts_with("/") || path.contains("\\") {
+        return false
+    }
+    for i in 0..path.len() {
+        if path.byte(i) == 0u8 {
+            return false
+        }
+    }
+    let parts = path.split("/")
+    for seg in parts {
+        if seg == ".." {
+            return false
+        }
+    }
+    true
+}
+
+priv fn split_first_segment(path: str) -> Option<(str, str)> {
+    let slash = (try path.find("/")).ok()
+    let .Some(idx) = slash else { return .None }
+    let head: view str = path[0..idx]
+    let tail: view str = path[idx + 1..path.len()]
+    .Some((head.to_owned(), tail.to_owned()))
+}
+
+priv fn format_shebang_line(executable: str, args_suffix: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(executable.len() + args_suffix.len() + 64)
+    if executable.contains(" ") || executable.contains("\t") {
+        out.push_str("#!/bin/sh\n'''exec' '")
+        out.push_str(executable.replace("'", "'\"'\"'"))
+        out.push_str("'")
+        if !args_suffix.is_empty() {
+            out.push_str(args_suffix)
+        }
+        out.push_str(" \"")
+        out.push_byte('$')
+        out.push_str("0\" \"")
+        out.push_byte('$')
+        out.push_str("@\"\n' '''\n")
+    } else {
+        out.push_str("#!")
+        out.push_str(executable)
+        out.push_str(args_suffix)
+        out.push_byte('\n')
+    }
+    out.to_str() ?? "#!$executable\n"
+}
+
+/// Per PEP 427, rewrite `#!python` (and optional arguments) at the start of a script to `#!<env.executable>`.
+priv fn rewrite_script_shebang(content: [u8], executable: str) -> Vec<u8> {
+    if content.len() < 8 {
+        let copy: Vec<u8> = Vec.with_capacity<u8>(content.len())
+        for i in 0..content.len() { copy.push(content[i]) }
+        return copy
+    }
+    if content[0] != '#' || content[1] != '!' {
+        let copy: Vec<u8> = Vec.with_capacity<u8>(content.len())
+        for i in 0..content.len() { copy.push(content[i]) }
+        return copy
+    }
+    let nl: u64 = content.len()
+    for i in 2..content.len() {
+        if content[i] == '\n' {
+            nl = i
+            break
+        }
+    }
+    let line_end = if nl > 2 && content[nl - 1] == '\r' { nl - 1 } else { nl }
+    let first_line = std.text.from_utf8_lossy(content[2..line_end])
+    let trimmed = first_line.trim()
+    let matched_prefix_len: Option<u64> = .None
+    if trimmed == "python" || trimmed == "pythonw" || trimmed == "python3" {
+        matched_prefix_len = .Some(trimmed.len())
+    } else if trimmed.starts_with("python ") || trimmed.starts_with("python\t") {
+        matched_prefix_len = .Some(6)
+    } else if trimmed.starts_with("pythonw ") || trimmed.starts_with("pythonw\t") {
+        matched_prefix_len = .Some(7)
+    } else if trimmed.starts_with("python3 ") || trimmed.starts_with("python3\t") {
+        matched_prefix_len = .Some(7)
+    }
+
+    let .Some(plen) = matched_prefix_len else {
+        let copy: Vec<u8> = Vec.with_capacity<u8>(content.len())
+        for i in 0..content.len() { copy.push(content[i]) }
+        return copy
+    }
+
+    let suffix_view: view str = trimmed[plen..trimmed.len()]
+    let shebang = format_shebang_line(executable, suffix_view.to_owned())
+    let body_start = if nl < content.len() { nl + 1 } else { content.len() }
+    let out = std.bytes.Bytes.with_capacity(shebang.len() + (content.len() - body_start))
+    out.push_str(shebang)
+    if body_start < content.len() {
+        out.push_bytes(content[body_start..content.len()])
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Generate a pip-compatible Python console_scripts / gui_scripts launcher.
+priv fn build_entry_point_script(executable: str, module_name: str, attr_name: str) -> str {
+    let import_sym = attr_name.clone()
+    let call_expr = attr_name.clone()
+    if (try attr_name.find(".")).ok() is .Some(dot_idx) {
+        let head: view str = attr_name[0..dot_idx]
+        import_sym = head.to_owned()
+    }
+    let out = std.bytes.Bytes.with_capacity(executable.len() + module_name.len() + attr_name.len() + 256)
+    out.push_str(format_shebang_line(executable, ""))
+    out.push_str("# -*- coding: utf-8 -*-\n")
+    out.push_str("import re\n")
+    out.push_str("import sys\n")
+    out.push_str("from ")
+    out.push_str(module_name)
+    out.push_str(" import ")
+    out.push_str(import_sym)
+    out.push_str("\n")
+    out.push_str("if __name__ == '__main__':\n")
+    out.push_str("    sys.argv[0] = re.sub(r'(-script\\.pyw|\\.exe)?")
+    out.push_byte('$')
+    out.push_str("', '', sys.argv[0])\n")
+    out.push_str("    sys.exit(")
+    out.push_str(call_expr)
+    out.push_str("())\n")
+    out.to_str() ?? ""
+}
+
+priv fn entry_has_unix_exec_bit(version_made_by: u16, external_attrs: u32) -> bool {
+    let creator_os = (version_made_by >> 8) & 0xffu16
+    if creator_os != 3u16 {
+        return false
+    }
+    let mode = (external_attrs >> 16) & 0xffffu32
+    (mode & 73u32) != 0u32
+}
+
+priv fn record_rel_path(root_lib: str, dest_path: str) -> str {
+    let rel = std.path.relative(root_lib, dest_path)
+    if rel == "." { "" } else { rel }
+}
+
+priv fn open_wheel_archive(wheel_path: str, zopts: zip.Options) -> zip.Archive needs { std.sys.Fs } fails { WheelError } {
+    let raw = try {
+        std.sys.Fs.read(wheel_path)?
+    } catch {
+        std.sys.IoError { kind, path } => fail WheelError {
+            path: path.clone()
+            message: "failed to read wheel '$wheel_path': ${kind.message()}"
+        }
+    }
+    try {
+        zip.Archive.from_bytes_with(raw.view_of(), zopts)?
+    } catch {
+        err => fail WheelError {
+            path: wheel_path.clone()
+            message: "invalid wheel ZIP archive: ${std.text.show(err)}"
+        }
+    }
+}
+
+priv fn decode_entry_text(archive: zip.Archive, index: u64, wheel_path: str, zopts: zip.Options) -> str fails { WheelError } {
+    let bytes = try {
+        archive.bytes_at(index, zopts)?
+    } catch {
+        err => fail WheelError {
+            path: wheel_path.clone()
+            message: "failed to inflate wheel entry: ${std.text.show(err)}"
+        }
+    }
+    std.text.from_utf8_lossy(bytes.view_of())
+}
+
+/// Read `*.dist-info/METADATA` and `*.dist-info/WHEEL` from a wheel archive in pure Blood.
+pub fn read_wheel_metadata(wheel_path: str) -> (DistMetadata, WheelMeta) needs { std.sys.Fs } fails { WheelError } {
+    let zopts = wheel_zip_options()
+    let archive = open_wheel_archive(wheel_path, zopts)?
+    let entries = archive.entries()
+
+    let meta_idx: Option<u64> = .None
+    let wheel_idx: Option<u64> = .None
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first.ends_with(".dist-info") {
+                if rest == "METADATA" && meta_idx.is_none() {
+                    meta_idx = .Some(i)
+                } else if rest == "WHEEL" && wheel_idx.is_none() {
+                    wheel_idx = .Some(i)
+                }
+            }
+        }
+    }
+
+    let .Some(mi) = meta_idx else {
+        fail WheelError {
+            path: wheel_path.clone()
+            message: "wheel is missing *.dist-info/METADATA"
+        }
+    }
+    let meta_text = decode_entry_text(archive, mi, wheel_path, zopts)?
+    let meta = parse_metadata(meta_text)
+
+    let wmeta = match wheel_idx {
+        .Some(wi) => {
+            let wheel_text = decode_entry_text(archive, wi, wheel_path, zopts)?
+            parse_wheel_meta(wheel_text)
+        }
+        .None => fail WheelError {
+            path: wheel_path.clone()
+            message: "wheel is missing *.dist-info/WHEEL"
+        }
+    }
+
+    (meta, wmeta)
+}
+
+priv fn make_record_entry(rel_path: str, data: [u8]) -> RecordEntry {
+    let sz = ""
+    std.text.push_u64(mut sz, data.len())
+    RecordEntry {
+        path: rel_path.clone()
+        hash: record_sha256(data)
+        size: sz
+    }
+}
+
+/// Split an entry point value `"pkg.mod:func [extra]"` into `(module, attr)`.
+priv fn parse_entry_point_value(value: str) -> Option<(str, str)> {
+    let raw = value.trim()
+    let clean = match (try raw.find("[")).ok() {
+        .Some(idx) => {
+            let head: view str = raw[0..idx]
+            head.to_owned().trim()
+        }
+        .None => raw
+    }
+    let colon = (try clean.find(":")).ok()
+    let .Some(cidx) = colon else { return .None }
+    let mv: view str = clean[0..cidx]
+    let av: view str = clean[cidx + 1..clean.len()]
+    let mod_name = mv.to_owned().trim()
+    let attr_name = av.to_owned().trim()
+    if mod_name.is_empty() || attr_name.is_empty() {
+        return .None
+    }
+    .Some((mod_name, attr_name))
+}
+
+priv fn write_file_checked(dest_path: str, data: [u8], executable: bool) needs { std.sys.Fs } fails { WheelError } {
+    try {
+        let fd = std.sys.Fs.open(dest_path, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if data.len() > 0 {
+            std.sys.Fs.write_all(fd, data)?
+        }
+        if executable {
+            let _ = try std.sys.set_file_mode(fd, 493u32)
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail WheelError {
+            path: path.clone()
+            message: "failed to write '$dest_path': ${kind.message()}"
+        }
+    }
+}
+
+/// Install a PEP 427 `.whl` archive directly into `env` using pure Blood ZIP extraction.
+pub fn install_wheel(wheel_path: str, env: PythonEnv, opts: WheelInstallOptions) -> WheelInstallResult needs { std.sys.Fs } fails { WheelError } {
+    let zopts = wheel_zip_options()
+    let archive = open_wheel_archive(wheel_path, zopts)?
+    let entries = archive.entries()
+
+    let dist_info_prefix = ""
+    let meta_idx: Option<u64> = .None
+    let wheel_idx: Option<u64> = .None
+    let ep_idx: Option<u64> = .None
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first.ends_with(".dist-info") {
+                if dist_info_prefix.is_empty() {
+                    dist_info_prefix = first.clone()
+                }
+                if first == dist_info_prefix {
+                    if rest == "METADATA" {
+                        meta_idx = .Some(i)
+                    } else if rest == "WHEEL" {
+                        wheel_idx = .Some(i)
+                    } else if rest == "entry_points.txt" {
+                        ep_idx = .Some(i)
+                    }
+                }
+            }
+        }
+    }
+
+    let .Some(mi) = meta_idx else {
+        fail WheelError {
+            path: wheel_path.clone()
+            message: "wheel is missing *.dist-info/METADATA"
+        }
+    }
+    let .Some(wi) = wheel_idx else {
+        fail WheelError {
+            path: wheel_path.clone()
+            message: "wheel is missing *.dist-info/WHEEL"
+        }
+    }
+
+    let meta = parse_metadata(decode_entry_text(archive, mi, wheel_path, zopts)?)
+    let wmeta = parse_wheel_meta(decode_entry_text(archive, wi, wheel_path, zopts)?)
+
+    let scheme = compute_scheme(env, opts, meta.name)
+    let root_lib = if wmeta.root_is_purelib { scheme.purelib.clone() } else { scheme.platlib.clone() }
+    let dist_info_dir = std.path.join(root_lib, dist_info_prefix)
+
+    let created_dirs: Set<str> = Set.new()
+    ensure_dir(root_lib, mut created_dirs)?
+    ensure_dir(dist_info_dir, mut created_dirs)?
+
+    let installed_files: Vec<str> = []
+    let script_files: Vec<str> = []
+    let records: Vec<RecordEntry> = []
+
+    let scratch = zip.DecodeScratch.new()
+    let buf: Vec<u8> = Vec.with_capacity<u8>(65_536)
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        let vmb = entries[i].version_made_by
+        let ext_attrs = entries[i].external_attrs
+        if p.ends_with("/") {
+            continue
+        }
+        if !is_safe_archive_path(p) {
+            fail WheelError {
+                path: wheel_path.clone()
+                message: "unsafe path in wheel archive: '$p'"
+            }
+        }
+
+        // Skip RECORD / signature files / INSTALLER from wheel (we write fresh ones per PEP 376/427).
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first == dist_info_prefix {
+                if rest == "RECORD" || rest == "RECORD.jws" || rest == "RECORD.p7s" || rest == "INSTALLER" {
+                    continue
+                }
+            }
+        }
+
+        let dest_path = ""
+        let is_data_script = false
+        let is_direct_root = true
+
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first.ends_with(".data") {
+                if split_first_segment(rest) is .Some((category, subpath)) {
+                    if !subpath.is_empty() {
+                        if category == "purelib" {
+                            dest_path = std.path.join(scheme.purelib, subpath)
+                            is_direct_root = false
+                        } else if category == "platlib" {
+                            dest_path = std.path.join(scheme.platlib, subpath)
+                            is_direct_root = false
+                        } else if category == "headers" {
+                            dest_path = std.path.join(scheme.headers, subpath)
+                            is_direct_root = false
+                        } else if category == "scripts" {
+                            dest_path = std.path.join(scheme.scripts, subpath)
+                            is_data_script = true
+                            is_direct_root = false
+                        } else if category == "data" {
+                            dest_path = std.path.join(scheme.data, subpath)
+                            is_direct_root = false
+                        }
+                    }
+                }
+            }
+        }
+
+        if dest_path.is_empty() {
+            dest_path = std.path.join(root_lib, p)
+        }
+
+        if (try std.path.parent(dest_path)).ok() is .Some(parent) {
+            ensure_dir(parent, mut created_dirs)?
+        }
+
+        buf.clear()
+        let _ = try {
+            archive.bytes_at_into(i, zopts, mut scratch, mut buf)?
+        } catch {
+            err => fail WheelError {
+                path: wheel_path.clone()
+                message: "failed to extract '$p': ${std.text.show(err)}"
+            }
+        }
+
+        if is_data_script {
+            let rewritten = rewrite_script_shebang(buf.view_of(), env.executable)
+            write_file_checked(dest_path, rewritten.view_of(), true)?
+            let rel = record_rel_path(root_lib, dest_path)
+            records.push(make_record_entry(rel, rewritten.view_of()))
+            script_files.push(dest_path.clone())
+            installed_files.push(dest_path)
+        } else {
+            let is_exec = entry_has_unix_exec_bit(vmb, ext_attrs)
+            write_file_checked(dest_path, buf.view_of(), is_exec)?
+            let rel = if is_direct_root {
+                p.clone()
+            } else {
+                record_rel_path(root_lib, dest_path)
+            }
+            records.push(make_record_entry(rel, buf.view_of()))
+            installed_files.push(dest_path)
+        }
+    }
+
+    // Generate console_scripts and gui_scripts launchers from entry_points.txt
+    if ep_idx is .Some(ei) {
+        let ep_text = decode_entry_text(archive, ei, wheel_path, zopts)?
+        let eps = parse_entry_points(ep_text)
+        for ep in eps {
+            if ep.group == "console_scripts" || ep.group == "gui_scripts" {
+                if ep.name.is_empty() {
+                    continue
+                }
+                let .Some((mod_name, attr_name)) = parse_entry_point_value(ep.value) else {
+                    continue
+                }
+                ensure_dir(scheme.scripts, mut created_dirs)?
+                let script_path = std.path.join(scheme.scripts, ep.name)
+                let script_body = build_entry_point_script(env.executable, mod_name, attr_name)
+                let script_bytes = std.bytes.of_str(script_body)
+                write_file_checked(script_path, script_bytes.view_of(), true)?
+                let rel = record_rel_path(root_lib, script_path)
+                records.push(make_record_entry(rel, script_bytes.view_of()))
+                script_files.push(script_path.clone())
+                installed_files.push(script_path)
+            }
+        }
+    }
+
+    // Write INSTALLER
+    let installer_path = std.path.join(dist_info_dir, "INSTALLER")
+    let installer_bytes = std.bytes.of_str("${opts.installer_name}\n")
+    write_file_checked(installer_path, installer_bytes.view_of(), false)?
+    records.push(make_record_entry("$dist_info_prefix/INSTALLER", installer_bytes.view_of()))
+    installed_files.push(installer_path)
+
+    // Write REQUESTED if requested
+    if opts.requested {
+        let requested_path = std.path.join(dist_info_dir, "REQUESTED")
+        let empty_bytes: Vec<u8> = []
+        write_file_checked(requested_path, empty_bytes.view_of(), false)?
+        records.push(make_record_entry("$dist_info_prefix/REQUESTED", empty_bytes.view_of()))
+        installed_files.push(requested_path)
+    }
+
+    // Write direct_url.json if present
+    if opts.direct_url is .Some(du) {
+        let du_path = std.path.join(dist_info_dir, "direct_url.json")
+        let du_text = format_direct_url(du)
+        let du_bytes = std.bytes.of_str(du_text)
+        write_file_checked(du_path, du_bytes.view_of(), false)?
+        records.push(make_record_entry("$dist_info_prefix/direct_url.json", du_bytes.view_of()))
+        installed_files.push(du_path)
+    }
+
+    // Write RECORD (final entry for RECORD itself has empty hash and size per PEP 376)
+    records.push(RecordEntry {
+        path: "$dist_info_prefix/RECORD"
+        hash: ""
+        size: ""
+    })
+    let record_path = std.path.join(dist_info_dir, "RECORD")
+    let record_text = format_record(records.view_of())
+    let record_bytes = std.bytes.of_str(record_text)
+    write_file_checked(record_path, record_bytes.view_of(), false)?
+    installed_files.push(record_path)
+
+    WheelInstallResult {
+        name: meta.name.clone()
+        version: meta.version.clone()
+        dist_info_dir
+        installed_files
+        script_files
+    }
+}
+
+pub struct CachedWheelMeta {
+    pub name: str = ""
+    pub version: str = ""
+    pub dist_info: str = ""
+    pub root_is_purelib: bool = true
+    pub has_data: bool = false
+    pub tops: Vec<str> = []
+    pub eps: Vec<(str, str, str)> = []
+    pub u_dir: str = ""
+}
+
+priv fn parse_cached_wheel_meta(text: str, u_dir: str) -> Option<CachedWheelMeta> {
+    let m = CachedWheelMeta { u_dir: u_dir.clone() }
+    for line in text.lines() {
+        if line.is_empty() { continue }
+        let cols = line.split("\t")
+        if cols.len() < 2 { continue }
+        let tag = cols[0]
+        if tag == "name" { m.name = cols[1].clone() }
+        else if tag == "version" { m.version = cols[1].clone() }
+        else if tag == "dist_info" { m.dist_info = cols[1].clone() }
+        else if tag == "pure" { m.root_is_purelib = cols[1] == "1" }
+        else if tag == "data" { m.has_data = cols[1] == "1" }
+        else if tag == "top" { m.tops.push(cols[1].clone()) }
+        else if tag == "ep" && cols.len() >= 4 {
+            m.eps.push((cols[1].clone(), cols[2].clone(), cols[3].clone()))
+        }
+    }
+    if m.name.is_empty() || m.dist_info.is_empty() {
+        return .None
+    }
+    .Some(m)
+}
+
+/// Fast-path cache key: avoids `stat(2)` on cached wheels in `<cache_dir>/wheels/<sha256>-<name>`
+/// (already content-addressed by URL hash) and falls back to `stat` for arbitrary local wheel paths.
+/// `v3`: entries are published whole by rename; `v2` could hold trees raced by two processes.
+pub const UNPACKED_CACHE_DIR: str = "unpacked-v3"
+
+/// Cached wheels are stored as `<sha256 of URL>-<filename>`; answer the plain wheel filename.
+pub fn cached_wheel_filename(name: str) -> str {
+    if name.len() > 65 && name.byte(64) == '-' && name.ends_with(".whl") {
+        for i in 0..64 {
+            let b = name.byte(i)
+            if !(b >= '0' && b <= '9') && !(b >= 'a' && b <= 'f') {
+                return name.clone()
+            }
+        }
+        let rest: view str = name[65..name.len()]
+        return rest.to_owned()
+    }
+    name.clone()
+}
+
+priv fn wheel_unpacked_cache_key(wheel_path: str, cache_dir: str) -> Option<str> needs { std.sys.Fs } {
+    let wheels_prefix = std.path.join(cache_dir, "wheels")
+    if wheel_path.starts_with("$wheels_prefix/") {
+        let base: view str = wheel_path[wheels_prefix.len() + 1..wheel_path.len()]
+        if base.len() > 65 && base.byte(64) == '-' {
+            let h: view str = base[0..64]
+            return .Some(h.to_owned())
+        }
+    }
+    let st = (try std.sys.Fs.stat(wheel_path)).ok()
+    let .Some(s) = st else { return .None }
+    // A rebuilt local wheel often keeps its path and even its size.
+    let key_src = "$wheel_path\0${s.len}\0${s.modified.ns}\0${s.inode}"
+    .Some(sha256_hex(std.bytes.of_str(key_src).view_of()))
+}
+
+priv fn append_file_checked(dest_path: str, data: [u8]) needs { std.sys.Fs } fails { WheelError } {
+    try {
+        let fd = std.sys.Fs.open(dest_path, .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if data.len() > 0 {
+            std.sys.Fs.write_all(fd, data)?
+        }
+    } catch {
+        std.sys.IoError { kind, path } => fail WheelError {
+            path: path.clone()
+            message: "failed to append '$dest_path': ${kind.message()}"
+        }
+    }
+}
+
+/// Load pre-parsed `CachedWheelMeta` once so callers don't re-read `meta.tsv` or re-stat the wheel.
+pub fn load_cached_wheel_meta(wheel_path: str, cache_dir: str) -> Option<CachedWheelMeta> needs { std.sys.Fs } {
+    if cache_dir.is_empty() {
+        return .None
+    }
+    let .Some(wkey) = wheel_unpacked_cache_key(wheel_path, cache_dir) else { return .None }
+    let u_dir = std.path.join(std.path.join(cache_dir, UNPACKED_CACHE_DIR), wkey)
+    let meta_path = std.path.join(u_dir, "meta.tsv")
+    let text_opt = (try std.sys.Fs.read_text(meta_path)).ok()
+    let .Some(text) = text_opt else { return .None }
+    let .Some(cmeta) = parse_cached_wheel_meta(text, u_dir) else { return .None }
+    let root = std.path.join(u_dir, "root")
+    for top in cmeta.tops {
+        if (try std.sys.Fs.lstat(std.path.join(root, top))).is_err() {
+            // Something deleted part of the tree. Drop the rest so that it gets unpacked again.
+            remove_tree_quiet(u_dir)
+            return .None
+        }
+    }
+    .Some(cmeta)
+}
+
+/// Decode every file in a wheel, which checks its CRCs, without writing anything.
+pub fn verify_wheel(wheel_path: str) needs { std.sys.Fs } fails { WheelError } {
+    let zopts = wheel_zip_options()
+    let archive = open_wheel_archive(wheel_path, zopts)?
+    let entries = archive.entries()
+    let scratch = zip.DecodeScratch.new()
+    let buf: Vec<u8> = []
+    for i in 0..entries.len() {
+        if entries[i].path.ends_with("/") {
+            continue
+        }
+        buf.clear()
+        try {
+            let _ = archive.bytes_at_into(i, zopts, mut scratch, mut buf)?
+        } catch {
+            err => fail WheelError {
+                path: wheel_path.clone()
+                message: "failed to extract '${entries[i].path}': ${std.text.show(err)}"
+            }
+        }
+    }
+}
+
+/// Install a wheel directly from an already-loaded `CachedWheelMeta` (zero extra `stat` or `meta.tsv` read!).
+pub fn install_from_cached_meta(
+    cmeta: CachedWheelMeta,
+    env: PythonEnv,
+    opts: WheelInstallOptions,
+) -> WheelInstallResult needs { std.sys.Fs, FastClone } fails { WheelError } {
+    let scheme = compute_scheme(env, opts, cmeta.name)
+    let root_lib = match opts.target_dir {
+        .Some(t) => t.clone()
+        .None => if cmeta.root_is_purelib { scheme.purelib.clone() } else { scheme.platlib.clone() }
+    }
+    let dist_info_dir = std.path.join(root_lib, cmeta.dist_info)
+    let u_root = std.path.join(cmeta.u_dir, "root")
+    let used_pyc_cache = false
+    if !opts.use_pyc_tag.is_empty() {
+        let pyc_root = std.path.join(cmeta.u_dir, "root-pyc-${opts.use_pyc_tag}")
+        if (try std.sys.Fs.exists(std.path.join(pyc_root, ".pyc_ok"))).ok() ?? false {
+            u_root = pyc_root
+            used_pyc_cache = true
+        }
+    }
+
+    // Clone every top-level entry from unpacked cache into site-packages (1 APFS clonefile syscall per dir!)
+    for top in cmeta.tops {
+        let src = std.path.join(u_root, top)
+        let dst = std.path.join(root_lib, top)
+        try {
+            clone_or_merge_entry(src, dst)?
+        } catch {
+            std.sys.IoError { kind, path } => fail WheelError {
+                path: path.clone()
+                message: "failed installing '$top' from cache: ${kind.message()}"
+            }
+        }
+    }
+
+    let script_files: Vec<str> = []
+    let extra_records: Vec<RecordEntry> = []
+
+    if opts.requested {
+        let req_path = std.path.join(dist_info_dir, "REQUESTED")
+        let empty_bytes: Vec<u8> = []
+        write_file_checked(req_path, empty_bytes.view_of(), false)?
+        extra_records.push(make_record_entry("${cmeta.dist_info}/REQUESTED", empty_bytes.view_of()))
+    }
+
+    if opts.direct_url is .Some(du) {
+        let du_path = std.path.join(dist_info_dir, "direct_url.json")
+        let du_bytes = std.bytes.of_str(format_direct_url(du))
+        write_file_checked(du_path, du_bytes.view_of(), false)?
+        extra_records.push(make_record_entry("${cmeta.dist_info}/direct_url.json", du_bytes.view_of()))
+    }
+
+    if cmeta.eps.len() > 0 {
+        let _ = try std.sys.Fs.make_dir_all(scheme.scripts)
+        for ep in cmeta.eps {
+            let script_path = std.path.join(scheme.scripts, ep.0)
+            let script_body = build_entry_point_script(env.executable, ep.1, ep.2)
+            let script_bytes = std.bytes.of_str(script_body)
+            write_file_checked(script_path, script_bytes.view_of(), true)?
+            let rel = record_rel_path(root_lib, script_path)
+            extra_records.push(make_record_entry(rel, script_bytes.view_of()))
+            script_files.push(script_path)
+        }
+    }
+
+    // Single O_APPEND write to finish RECORD (zero read of base RECORD, zero SHA-256 recomputation!)
+    extra_records.push(RecordEntry { path: "${cmeta.dist_info}/RECORD", hash: "", size: "" })
+    let extra_csv = format_record(extra_records.view_of())
+    append_file_checked(std.path.join(dist_info_dir, "RECORD"), std.bytes.of_str(extra_csv).view_of())?
+
+    let installed_files: Vec<str> = []
+    if opts.collect_py_files && !used_pyc_cache {
+        if (try std.sys.Fs.read_text(std.path.join(cmeta.u_dir, "py_files.txt"))).ok() is .Some(py_txt) {
+            for line in py_txt.lines() {
+                if !line.is_empty() {
+                    installed_files.push(std.path.join(root_lib, line))
+                }
+            }
+        }
+    }
+
+    WheelInstallResult {
+        name: cmeta.name.clone()
+        version: cmeta.version.clone()
+        dist_info_dir
+        installed_files
+        script_files
+    }
+}
+
+/// Unpack in-memory wheel bytes directly into `unpacked-v3/<key>/` (zero disk re-read!),
+/// parallelizing entry decompression + SHA-256 across CPU cores for large wheels (e.g. babel),
+/// and returning parsed `DistMetadata` so callers can populate `meta-v1` in the same pass!
+pub fn warm_unpacked_wheel_from_bytes(
+    raw: [u8],
+    wheel_path: str,
+    cache_dir: str
+) -> Option<DistMetadata> needs { std.sys.Fs, std.tasks.Tasks } {
+    if cache_dir.is_empty() {
+        return .None
+    }
+    let .Some(key) = wheel_unpacked_cache_key(wheel_path, cache_dir) else { return .None }
+    let u_dir = std.path.join(std.path.join(cache_dir, UNPACKED_CACHE_DIR), key)
+    let (pid, nonce) = std.sys.Fs.temp_seed(u_dir)
+    let stage = "$u_dir.tmp-$pid-$nonce"
+    let unpacked = try unpack_wheel_bytes_to_par(raw, wheel_path, stage, "pip")
+    match move unpacked {
+        .Ok(.Some((_, meta))) => {
+            let published = (try std.sys.Fs.rename(stage, u_dir)).is_ok()
+            if !published {
+                remove_tree_quiet(stage)
+            }
+            .Some(meta)
+        }
+        _ => {
+            remove_tree_quiet(stage)
+            .None
+        }
+    }
+}
+
+priv fn unpack_wheel_bytes_to_par(
+    raw: [u8],
+    wheel_path: str,
+    u_dir: str,
+    installer_name: str,
+) -> Option<(CachedWheelMeta, DistMetadata)> needs { std.sys.Fs, std.tasks.Tasks } fails { WheelError } {
+    let zopts = wheel_zip_options()
+    let archive = try {
+        zip.Archive.from_bytes_with(raw, zopts)?
+    } catch {
+        err => fail WheelError {
+            path: wheel_path.clone()
+            message: "invalid wheel ZIP archive: ${std.text.show(err)}"
+        }
+    }
+    let entries = archive.entries()
+
+    let dist_info_prefix = ""
+    let meta_idx: Option<u64> = .None
+    let wheel_idx: Option<u64> = .None
+    let ep_idx: Option<u64> = .None
+    let has_data = false
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first.ends_with(".dist-info") {
+                if dist_info_prefix.is_empty() { dist_info_prefix = first.clone() }
+                if rest == "METADATA" && meta_idx.is_none() { meta_idx = .Some(i) }
+                else if rest == "WHEEL" && wheel_idx.is_none() { wheel_idx = .Some(i) }
+                else if rest == "entry_points.txt" && ep_idx.is_none() { ep_idx = .Some(i) }
+            } else if first.ends_with(".data") {
+                has_data = true
+            }
+        }
+    }
+
+    if has_data {
+        return .None
+    }
+
+    let .Some(mi) = meta_idx else { return .None }
+    let .Some(wi) = wheel_idx else { return .None }
+    let meta = parse_metadata_headers_only(decode_entry_text(archive, mi, wheel_path, zopts)?)
+    let wmeta = parse_wheel_meta(decode_entry_text(archive, wi, wheel_path, zopts)?)
+
+    let root_dir = std.path.join(u_dir, "root")
+    let dist_info_dir = std.path.join(root_dir, dist_info_prefix)
+    let created_dirs: Set<str> = Set.new()
+    ensure_dir(root_dir, mut created_dirs)?
+    ensure_dir(dist_info_dir, mut created_dirs)?
+
+    let tops: Vec<str> = []
+    let seen_tops: Set<str> = Set.new()
+    let py_rels: Vec<str> = []
+    let file_jobs: Vec<(u64, str, str, bool)> = []
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        let vmb = entries[i].version_made_by
+        let ext_attrs = entries[i].external_attrs
+        if p.ends_with("/") { continue }
+        if !is_safe_archive_path(p) {
+            fail WheelError { path: wheel_path.clone(), message: "unsafe archive entry path '$p'" }
+        }
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first == dist_info_prefix {
+                if rest == "RECORD" || rest == "RECORD.jws" || rest == "RECORD.p7s" || rest == "INSTALLER" {
+                    continue
+                }
+            }
+            if !seen_tops.contains(first) {
+                let _ = seen_tops.insert(first.clone())
+                tops.push(first)
+            }
+        } else {
+            if !seen_tops.contains(p) {
+                let _ = seen_tops.insert(p.clone())
+                tops.push(p.clone())
+            }
+        }
+
+        let dest_path = std.path.join(root_dir, p)
+        if (try std.path.parent(dest_path)).ok() is .Some(parent) {
+            ensure_dir(parent, mut created_dirs)?
+        }
+        if p.ends_with(".py") {
+            py_rels.push(p.clone())
+        }
+        let is_exec = entry_has_unix_exec_bit(vmb, ext_attrs)
+        file_jobs.push((i, p, dest_path, is_exec))
+    }
+
+    let records: Vec<RecordEntry> = Vec.with_capacity<RecordEntry>(file_jobs.len() + 2)
+    if file_jobs.len() >= 128 {
+        // Fan out large wheels (e.g. babel 1,000+ locale files, pygments, sphinx) across CPU cores!
+        let chunk_sz: u64 = 48u64
+        let ranges: Vec<(u64, u64)> = []
+        let start: u64 = 0
+        while start < file_jobs.len() {
+            let end = std.num.min<u64>(start + chunk_sz, file_jobs.len())
+            ranges.push((start, end))
+            start = end
+        }
+        let chunk_results = std.tasks.par_map_dynamic<(u64, u64), Result<Vec<RecordEntry>, WheelError>>(ranges.view_of(), 1u64) { rng =>
+            let local_arch_res: Result<zip.Archive, WheelError> = try {
+                let a = zip.Archive.from_bytes_with(raw, zopts)?
+                Result.Ok(a)
+            } catch {
+                err => Result.Err(WheelError { path: wheel_path.clone(), message: "invalid wheel ZIP archive: ${std.text.show(err)}" })
+            }
+            match move local_arch_res {
+                .Err(e) => Result.Err(e)
+                .Ok(local_arch) => {
+                    let scratch = zip.DecodeScratch.new()
+                    let buf: Vec<u8> = []
+                    let local_recs: Vec<RecordEntry> = Vec.with_capacity<RecordEntry>(rng.1 - rng.0)
+                    let failed_err: Option<WheelError> = .None
+                    for k in rng.0..rng.1 {
+                        let idx = file_jobs[k].0
+                        let rel_p = file_jobs[k].1.clone()
+                        let dest_path = file_jobs[k].2.clone()
+                        let is_exec = file_jobs[k].3
+                        buf.clear()
+                        let inf = try local_arch.bytes_at_into(idx, zopts, mut scratch, mut buf)
+                        if inf is .Err(err) {
+                            failed_err = .Some(WheelError { path: wheel_path.clone(), message: "failed to extract '$rel_p': ${std.text.show(err)}" })
+                            break
+                        }
+                        let wr = try write_file_checked(dest_path, buf.view_of(), is_exec)
+                        if wr is .Err(e) {
+                            failed_err = .Some(e)
+                            break
+                        }
+                        local_recs.push(make_record_entry(rel_p, buf.view_of()))
+                    }
+                    match move failed_err {
+                        .Some(e) => Result.Err(e)
+                        .None => Result.Ok(local_recs)
+                    }
+                }
+            }
+        }
+        for cr in move chunk_results {
+            match move cr {
+                .Ok(chunk_recs) => {
+                    for rec in move chunk_recs {
+                        records.push(rec)
+                    }
+                }
+                .Err(e) => fail e
+            }
+        }
+    } else {
+        let scratch = zip.DecodeScratch.new()
+        let buf: Vec<u8> = []
+        for k in 0..file_jobs.len() {
+            let idx = file_jobs[k].0
+            let rel_p = file_jobs[k].1.clone()
+            let dest_path = file_jobs[k].2.clone()
+            let is_exec = file_jobs[k].3
+            buf.clear()
+            try {
+                let _ = archive.bytes_at_into(idx, zopts, mut scratch, mut buf)?
+            } catch {
+                err => fail WheelError { path: wheel_path.clone(), message: "failed to extract '$rel_p': ${std.text.show(err)}" }
+            }
+            write_file_checked(dest_path, buf.view_of(), is_exec)?
+            records.push(make_record_entry(rel_p, buf.view_of()))
+        }
+    }
+
+    let installer_path = std.path.join(dist_info_dir, "INSTALLER")
+    let installer_bytes = std.bytes.of_str("$installer_name\n")
+    write_file_checked(installer_path, installer_bytes.view_of(), false)?
+    records.push(make_record_entry("$dist_info_prefix/INSTALLER", installer_bytes.view_of()))
+
+    let record_base_text = format_record(records.view_of())
+    write_file_checked(std.path.join(dist_info_dir, "RECORD"), std.bytes.of_str(record_base_text).view_of(), false)?
+
+    if py_rels.len() > 0 {
+        let py_buf = std.bytes.Bytes.new()
+        for pr in py_rels {
+            py_buf.push_str(pr)
+            py_buf.push_byte('\n')
+        }
+        write_file_checked(std.path.join(u_dir, "py_files.txt"), py_buf.view_of(), false)?
+    }
+
+    let eps: Vec<(str, str, str)> = []
+    if ep_idx is .Some(ei) {
+        let ep_text = decode_entry_text(archive, ei, wheel_path, zopts)?
+        for ep in parse_entry_points(ep_text) {
+            if (ep.group == "console_scripts" || ep.group == "gui_scripts") && !ep.name.is_empty() {
+                if parse_entry_point_value(ep.value) is .Some((mod_name, attr_name)) {
+                    eps.push((ep.name.clone(), mod_name, attr_name))
+                }
+            }
+        }
+    }
+
+    let m_buf = std.bytes.Bytes.new()
+    m_buf.push_str("name\t${meta.name}\n")
+    m_buf.push_str("version\t${meta.version}\n")
+    m_buf.push_str("dist_info\t$dist_info_prefix\n")
+    m_buf.push_str(if wmeta.root_is_purelib { "pure\t1\n" } else { "pure\t0\n" })
+    m_buf.push_str("data\t0\n")
+    for t in tops {
+        m_buf.push_str("top\t$t\n")
+    }
+    for ep in eps {
+        m_buf.push_str("ep\t${ep.0}\t${ep.1}\t${ep.2}\n")
+    }
+    write_file_checked(std.path.join(u_dir, "meta.tsv"), m_buf.view_of(), false)?
+
+    let cmeta = CachedWheelMeta {
+        name: meta.name.clone()
+        version: meta.version.clone()
+        dist_info: dist_info_prefix
+        root_is_purelib: wmeta.root_is_purelib
+        has_data: false
+        tops
+        eps
+        u_dir: u_dir.clone()
+    }
+    .Some((cmeta, meta))
+}
+
+/// Unpack `wheel_path` into the cache unless it is there already. Failures surface at install time.
+pub fn warm_unpacked_wheel(wheel_path: str, cache_dir: str) needs { std.sys.Fs } {
+    if load_cached_wheel_meta(wheel_path, cache_dir).is_some() {
+        return
+    }
+    let .Some(key) = wheel_unpacked_cache_key(wheel_path, cache_dir) else { return }
+    let u_dir = std.path.join(std.path.join(cache_dir, UNPACKED_CACHE_DIR), key)
+    let _ = try populate_unpacked_wheel_cache(wheel_path, u_dir, "pip")
+}
+
+/// Unpack a wheel into a private staging directory, then rename it to `u_dir`, so concurrent
+/// processes never clone a half-written tree.
+priv fn populate_unpacked_wheel_cache(
+    wheel_path: str,
+    u_dir: str,
+    installer_name: str,
+) -> Option<CachedWheelMeta> needs { std.sys.Fs } fails { WheelError } {
+    let (pid, nonce) = std.sys.Fs.temp_seed(u_dir)
+    let stage = "$u_dir.tmp-$pid-$nonce"
+    errdefer remove_tree_quiet(stage)
+    let staged = unpack_wheel_to(wheel_path, stage, installer_name)?
+    let .Some(cmeta) = staged else {
+        remove_tree_quiet(stage)
+        return .None
+    }
+    let published = (try std.sys.Fs.rename(stage, u_dir)).is_ok()
+    if !published {
+        // Another process got there first; otherwise fall back to a direct install.
+        remove_tree_quiet(stage)
+        let .Some(text) = (try std.sys.Fs.read_text(std.path.join(u_dir, "meta.tsv"))).ok() else { return .None }
+        return parse_cached_wheel_meta(text, u_dir)
+    }
+    cmeta.u_dir = u_dir.clone()
+    .Some(cmeta)
+}
+
+priv fn unpack_wheel_to(
+    wheel_path: str,
+    u_dir: str,
+    installer_name: str,
+) -> Option<CachedWheelMeta> needs { std.sys.Fs } fails { WheelError } {
+    let zopts = wheel_zip_options()
+    let archive = open_wheel_archive(wheel_path, zopts)?
+    let entries = archive.entries()
+
+    let dist_info_prefix = ""
+    let meta_idx: Option<u64> = .None
+    let wheel_idx: Option<u64> = .None
+    let ep_idx: Option<u64> = .None
+    let has_data = false
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first.ends_with(".dist-info") {
+                if dist_info_prefix.is_empty() { dist_info_prefix = first.clone() }
+                if rest == "METADATA" && meta_idx.is_none() { meta_idx = .Some(i) }
+                else if rest == "WHEEL" && wheel_idx.is_none() { wheel_idx = .Some(i) }
+                else if rest == "entry_points.txt" && ep_idx.is_none() { ep_idx = .Some(i) }
+            } else if first.ends_with(".data") {
+                has_data = true
+            }
+        }
+    }
+
+    if has_data {
+        return .None
+    }
+
+    let .Some(mi) = meta_idx else { return .None }
+    let .Some(wi) = wheel_idx else { return .None }
+    let meta = parse_metadata_headers_only(decode_entry_text(archive, mi, wheel_path, zopts)?)
+    let wmeta = parse_wheel_meta(decode_entry_text(archive, wi, wheel_path, zopts)?)
+
+    let root_dir = std.path.join(u_dir, "root")
+    let dist_info_dir = std.path.join(root_dir, dist_info_prefix)
+    let created_dirs: Set<str> = Set.new()
+    ensure_dir(root_dir, mut created_dirs)?
+    ensure_dir(dist_info_dir, mut created_dirs)?
+
+    let tops: Vec<str> = []
+    let seen_tops: Set<str> = Set.new()
+    let py_rels: Vec<str> = []
+    let records: Vec<RecordEntry> = []
+    let scratch = zip.DecodeScratch.new()
+    let buf: Vec<u8> = []
+
+    for i in 0..entries.len() {
+        let p = entries[i].path.clone()
+        let vmb = entries[i].version_made_by
+        let ext_attrs = entries[i].external_attrs
+        if p.ends_with("/") { continue }
+        if !is_safe_archive_path(p) {
+            fail WheelError { path: wheel_path.clone(), message: "unsafe archive entry path '$p'" }
+        }
+        if split_first_segment(p) is .Some((first, rest)) {
+            if first == dist_info_prefix {
+                if rest == "RECORD" || rest == "RECORD.jws" || rest == "RECORD.p7s" || rest == "INSTALLER" {
+                    continue
+                }
+            }
+            if !seen_tops.contains(first) {
+                let _ = seen_tops.insert(first.clone())
+                tops.push(first)
+            }
+        } else {
+            if !seen_tops.contains(p) {
+                let _ = seen_tops.insert(p.clone())
+                tops.push(p.clone())
+            }
+        }
+
+        let dest_path = std.path.join(root_dir, p)
+        if (try std.path.parent(dest_path)).ok() is .Some(parent) {
+            ensure_dir(parent, mut created_dirs)?
+        }
+
+        buf.clear()
+        try {
+            let _ = archive.bytes_at_into(i, zopts, mut scratch, mut buf)?
+        } catch {
+            err => fail WheelError { path: wheel_path.clone(), message: "failed to extract '$p': ${std.text.show(err)}" }
+        }
+
+        let is_exec = entry_has_unix_exec_bit(vmb, ext_attrs)
+        write_file_checked(dest_path, buf.view_of(), is_exec)?
+        records.push(make_record_entry(p.clone(), buf.view_of()))
+        if p.ends_with(".py") {
+            py_rels.push(p)
+        }
+    }
+
+    // Write INSTALLER into cached dist-info
+    let installer_path = std.path.join(dist_info_dir, "INSTALLER")
+    let installer_bytes = std.bytes.of_str("$installer_name\n")
+    write_file_checked(installer_path, installer_bytes.view_of(), false)?
+    records.push(make_record_entry("$dist_info_prefix/INSTALLER", installer_bytes.view_of()))
+
+    // Write RECORD base directly into cached dist-info/RECORD (without final RECORD,, line;
+    // install_wheel_cached appends REQUESTED/scripts + RECORD,, via a single O_APPEND write!)
+    let record_base_text = format_record(records.view_of())
+    write_file_checked(std.path.join(dist_info_dir, "RECORD"), std.bytes.of_str(record_base_text).view_of(), false)?
+
+    // Write py_files.txt for fast --compile runs
+    if py_rels.len() > 0 {
+        let py_buf = std.bytes.Bytes.new()
+        for pr in py_rels {
+            py_buf.push_str(pr)
+            py_buf.push_byte('\n')
+        }
+        write_file_checked(std.path.join(u_dir, "py_files.txt"), py_buf.view_of(), false)?
+    }
+
+    // Parse entry_points.txt once
+    let eps: Vec<(str, str, str)> = []
+    if ep_idx is .Some(ei) {
+        let ep_text = decode_entry_text(archive, ei, wheel_path, zopts)?
+        for ep in parse_entry_points(ep_text) {
+            if (ep.group == "console_scripts" || ep.group == "gui_scripts") && !ep.name.is_empty() {
+                if parse_entry_point_value(ep.value) is .Some((mod_name, attr_name)) {
+                    eps.push((ep.name.clone(), mod_name, attr_name))
+                }
+            }
+        }
+    }
+
+    let m_buf = std.bytes.Bytes.new()
+    m_buf.push_str("name\t${meta.name}\n")
+    m_buf.push_str("version\t${meta.version}\n")
+    m_buf.push_str("dist_info\t$dist_info_prefix\n")
+    m_buf.push_str(if wmeta.root_is_purelib { "pure\t1\n" } else { "pure\t0\n" })
+    m_buf.push_str("data\t0\n")
+    for t in tops {
+        m_buf.push_str("top\t$t\n")
+    }
+    for ep in eps {
+        m_buf.push_str("ep\t${ep.0}\t${ep.1}\t${ep.2}\n")
+    }
+    write_file_checked(std.path.join(u_dir, "meta.tsv"), m_buf.view_of(), false)?
+
+    .Some(CachedWheelMeta {
+        name: meta.name
+        version: meta.version
+        dist_info: dist_info_prefix
+        root_is_purelib: wmeta.root_is_purelib
+        has_data: false
+        tops
+        eps
+        u_dir: u_dir.clone()
+    })
+}
+
+/// Ultra-fast cached wheel installation:
+/// - Unpacks each `.whl` once into `<cache_dir>/unpacked-v3/<key>/`
+/// - On warm hit, clones entire top-level directories via single-syscall APFS `clonefile(2)`
+///   with zero ZIP decoding and zero SHA-256 recomputation of wheel files!
+pub fn install_wheel_cached(
+    wheel_path: str,
+    env: PythonEnv,
+    opts: WheelInstallOptions,
+) -> WheelInstallResult needs { std.sys.Fs, FastClone } fails { WheelError } {
+    if opts.cache_dir.is_empty() {
+        return install_wheel(wheel_path, env, opts)?
+    }
+    let .Some(wkey) = wheel_unpacked_cache_key(wheel_path, opts.cache_dir) else {
+        return install_wheel(wheel_path, env, opts)?
+    }
+    let u_dir = std.path.join(std.path.join(opts.cache_dir, UNPACKED_CACHE_DIR), wkey)
+    let cached_meta_opt: Option<CachedWheelMeta> = match load_cached_wheel_meta(wheel_path, opts.cache_dir) {
+        .Some(m) => .Some(m)
+        // An unwritable cache must not stop the install; a bad wheel is reported by the direct one.
+        .None => (try populate_unpacked_wheel_cache(wheel_path, u_dir, opts.installer_name)).ok() ?? .None
+    }
+    let .Some(cmeta) = cached_meta_opt else {
+        return install_wheel(wheel_path, env, opts)?
+    }
+    install_from_cached_meta(cmeta, env, opts)?
+}
+
+priv const COMPILE_BATCH: u64 = 64u64
+
+/// Python's own source loader writes the same `.pyc` bytes as `compileall` and is already loaded at
+/// startup, where importing `compileall` takes longer than starting Python. `SOURCE_DATE_EPOCH`
+/// asks for hash-based files, which only `compileall` writes.
+priv const COMPILE_SCRIPT: str = "import os, sys\nsys.dont_write_bytecode = False\nif 'SOURCE_DATE_EPOCH' in os.environ:\n    import compileall\n    for p in sys.argv[1:]:\n        compileall.compile_file(p, quiet=2)\nelse:\n    import gc\n    from importlib.machinery import SourceFileLoader\n    gc.disable()\n    for p in sys.argv[1:]:\n        try:\n            SourceFileLoader('m', p).get_code('m')\n        except Exception:\n            pass\n"
+
+priv const COMPILE_STAGED_SCRIPT: str = "import gc, os, sys\nimport importlib._bootstrap_external as _be\nsys.pycache_prefix = None\ngc.disable()\nargs = sys.argv[1:]\nfor i in range(0, len(args), 2):\n    p, d = args[i], args[i + 1]\n    try:\n        st = os.stat(p)\n        with open(p, 'rb') as f:\n            src = f.read()\n        code = compile(src, d, 'exec', dont_inherit=True)\n        data = _be._code_to_timestamp_pyc(code, int(st.st_mtime), st.st_size)\n        cpath = _be.cache_from_source(p)\n        os.makedirs(os.path.dirname(cpath), exist_ok=True)\n        with open(cpath, 'wb') as out:\n            out.write(data)\n    except Exception:\n        pass\n"
+
+/// Pre-compile `.pyc` bytecode inside `<u_dir>/root-pyc-<env.pyc_tag>/` once per `(wheel, python_magic)`
+/// so subsequent warm installs clone both `.py` and `__pycache__/*.pyc` in 1 syscall with zero Python spawns!
+pub fn warm_pyc_caches(env: PythonEnv, metas: [CachedWheelMeta]) needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks, FastClone } {
+    if env.pyc_tag.is_empty() || metas.len() == 0 {
+        return
+    }
+    let staged_dirs: Vec<(str, str)> = []
+    let all_pairs: Vec<(str, str)> = []
+
+    for i in 0..metas.len() {
+        let u_dir = metas[i].u_dir
+        let pyc_dir = std.path.join(u_dir, "root-pyc-${env.pyc_tag}")
+        if (try std.sys.Fs.exists(std.path.join(pyc_dir, ".pyc_ok"))).ok() ?? false {
+            continue
+        }
+        let py_txt_opt = (try std.sys.Fs.read_text(std.path.join(u_dir, "py_files.txt"))).ok()
+        let .Some(py_txt) = py_txt_opt else { continue }
+        let rels: Vec<str> = []
+        for line in py_txt.lines() {
+            if !line.is_empty() {
+                rels.push(line.clone())
+            }
+        }
+        if rels.len() == 0 {
+            continue
+        }
+
+        let (pid, nonce) = std.sys.Fs.temp_seed(pyc_dir)
+        let stage = "$pyc_dir.tmp-$pid-$nonce"
+        let cloned = try clone_or_merge_entry(std.path.join(u_dir, "root"), stage)
+        if cloned.is_err() {
+            remove_tree_quiet(stage)
+            continue
+        }
+        for rel in rels {
+            all_pairs.push((std.path.join(stage, rel), rel.clone()))
+        }
+        staged_dirs.push((stage, pyc_dir))
+    }
+
+    if staged_dirs.len() == 0 {
+        return
+    }
+
+    if all_pairs.len() > 0 {
+        let starts: Vec<u64> = []
+        let at: u64 = 0
+        while at < all_pairs.len() {
+            starts.push(at)
+            at += COMPILE_BATCH
+        }
+        let _ = std.tasks.par_map_dynamic(starts.view_of(), 1u64, { start =>
+            let end = std.num.min<u64>(start + COMPILE_BATCH, all_pairs.len())
+            let cmd = std.sys.command(env.executable)
+            std.sys.arg(mut cmd, "-S")
+            std.sys.arg(mut cmd, "-c")
+            std.sys.arg(mut cmd, COMPILE_STAGED_SCRIPT)
+            for j in start..end {
+                std.sys.arg(mut cmd, all_pairs[j].0)
+                std.sys.arg(mut cmd, all_pairs[j].1)
+            }
+            cmd.stdout = .Null
+            cmd.stderr = .Null
+            (try std.sys.Process.run_status(cmd)).is_ok()
+        })
+    }
+
+    for i in 0..staged_dirs.len() {
+        let stage = staged_dirs[i].0
+        let target = staged_dirs[i].1
+        let empty: Vec<u8> = []
+        let mark = try std.sys.Fs.write(std.path.join(stage, ".pyc_ok"), empty)
+        if mark.is_ok() {
+            let pub_res = try std.sys.Fs.rename(stage, target)
+            if pub_res.is_err() {
+                remove_tree_quiet(stage)
+            }
+        } else {
+            remove_tree_quiet(stage)
+        }
+    }
+}
+
+/// Compile installed `.py` files into PEP 3147 `.pyc` bytecode, one Python process per batch,
+/// with batches spread over the worker pool.
+pub fn compile_pyc_files(env: PythonEnv, py_files: [str]) needs { std.sys.Process, std.tasks.Tasks } {
+    let starts: Vec<u64> = []
+    let at: u64 = 0
+    while at < py_files.len() {
+        starts.push(at)
+        at += COMPILE_BATCH
+    }
+    let _ = std.tasks.par_map_dynamic(starts.view_of(), 1u64, { start =>
+        let end = std.num.min<u64>(start + COMPILE_BATCH, py_files.len())
+        let cmd = std.sys.command(env.executable)
+        std.sys.arg(mut cmd, "-S")
+        std.sys.arg(mut cmd, "-c")
+        std.sys.arg(mut cmd, COMPILE_SCRIPT)
+        for j in start..end {
+            std.sys.arg(mut cmd, py_files[j])
+        }
+        cmd.stdout = .Null
+        cmd.stderr = .Null
+        // Best effort, like pip: a file that does not compile never fails the install.
+        (try std.sys.Process.run_status(cmd)).is_ok()
+    })
+}

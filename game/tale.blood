@@ -1,0 +1,102 @@
+/// Why you go down there, and how you come out again.
+namespace codebasement
+
+/// How long the beginning takes, and until when you are on your way out at the end.
+const TOLD: f32 = 7.2
+const DAYLIGHT: f32 = 7.4
+
+/// When each line of the beginning starts.
+const SAID: [f32; 3] = [0.5, 2.2, 4.0]
+
+/// How many letters of a line there are by now.
+fn typed(line: u64, t: f32) -> u64 { if t <= SAID[line] { 0 } else { ((t - SAID[line]) * 26.0).to_u64() } }
+
+/// The first letters of a text, so that the rest doesn't make it move.
+priv fn Painter.typing(mut c: Painter, y: i32, text: str, n: u64, colour: u32) {
+    let x = SW / 2 - span(text) / 2
+    let k = std.num.min(n, text.len())
+    if k == 0 { return }
+    tell(mut c.page, c.size, x, y, text[0..k], colour)
+    if k < text.len() { fill(mut c.page, c.size, x + k.to_i32() * STEP, y, 7, 14, CRIMSON, 1.0) }
+}
+
+/// It worked yesterday. Then you, a hole in the floor, and somebody in it.
+fn Painter.tale(mut c: Painter, a: App) {
+    c.black()
+    let t = a.t
+    let lines: [str; 3] = ["${clip(a.run.name, 22)} worked yesterday.", "Nobody changed anything.", "Somebody has to go down there."]
+    for i in 0..3u64 { c.typing(30 + i.to_i32() * 27, lines[i], typed(i, t), if i == 2 { SNOW } else { DUST }) }
+    let cx = SW / 2
+    let ground: i32 = 206
+    // The floor, as far as your lamp reaches.
+    let look = depth_theme(2)
+    for u in -170..170i32 {
+        let k = 1.0 - (u * u).to_f32() / 28900.0
+        fill(mut c.page, c.size, cx + u, ground, 1, 2, blend(INK, look.glow, 0.55 * k), 1.0)
+        for v in 2..9i32 { dot(mut c.page, c.size, cx + u, ground + v, blend(INK, if (u + 300) % 24 == 0 { look.mortar } else { look.brick }, k * (1.0 - v.to_f32() * 0.08))) }
+    }
+    // The hatch, and the lid beside it.
+    let open = ease(0.2, 0.5, t)
+    fill(mut c.page, c.size, cx - 32, ground - 1, 64, 64, INK, 1.0)
+    for m in [-1i32, 1] { fill(mut c.page, c.size, if m < 0 { cx - 36 } else { cx + 32 }, ground - 3, 4, 14, WOOD, 1.0) }
+    for i in 0..3i32 { fill(mut c.page, c.size, cx - 14, ground + 6 + i * 11, 28, 2, blend(WOOD, INK, 0.2 + i.to_f32() * 0.27), 1.0); }
+    for m in [-1i32, 1] { for v in 0..34i32 { dot(mut c.page, c.size, cx + m * 14, ground + 2 + v, blend(WOOD, INK, v.to_f32() / 36.0)); dot(mut c.page, c.size, cx + m * 14 + 1, ground + 2 + v, blend(WOOD, INK, v.to_f32() / 36.0)) } }
+    fill(mut c.page, c.size, cx + 36, ground - 4 - (open * 34.0).to_i32(), 5, 4 + (open * 34.0).to_i32(), TAN, 1.0)
+    fill(mut c.page, c.size, cx + 41, ground - 4 - (open * 34.0).to_i32(), 2, 4 + (open * 34.0).to_i32(), WOOD, 1.0)
+    // Down there somebody wakes up when you are about to come.
+    if t > 4.6 { for m in [-1i32, 1] { stare(mut c.page, c.size, cx + m * 9, ground + 48, 5, if t < 6.4 { cx - 60 } else { cx }, ground, t < 4.75 || (t > 5.4 && t < 5.5)) } }
+    // You walk up to it, look, and jump.
+    let walk = ease(0.6, 2.4, t)
+    let jump = std.f32.clamp((t - 6.3) / 0.75, 0.0, 1.0)
+    let x = mix(cx.to_f32() - 176.0, cx.to_f32() - 58.0, walk) + jump * 58.0
+    let y = ground.to_f32() - std.f32.sin(std.f32.min(jump * 1.6, 1.0) * 3.1416) * 26.0 + std.f32.max(jump - 0.55, 0.0) * std.f32.max(jump - 0.55, 0.0) * 420.0
+    let going = walk > 0.0 && walk < 1.0
+    figure(mut c.page, c.size, x.to_i32(), y.to_i32(), HEROES[a.hero], if going { std.f32.sin(t * 15.0) * 3.0 } else if jump > 0.0 { std.f32.sin(t * 26.0) * 3.0 } else { 0.0 }, SNOW, 3)
+    if t > 1.2 && t < 6.2 { ends(mut c.page, c.size, 468, 254, if a.pad { "A: skip" } else { "click: skip" }, CLAY) }
+}
+
+/// Up the stairs and out, once it is done.
+fn Painter.daylight(mut c: Painter, a: App) {
+    let t = a.run.t - 1.8
+    c.black()
+    let look = depth_theme(0)
+    // The door at the top, and what comes in through it.
+    let bright = ease(0.0, 1.0, t)
+    let dx: i32 = 372
+    let dy: i32 = 88
+    for y in 0..SH { for x in 0..dx {
+        let v = y - (dy + 26)
+        let u = dx - x
+        let k = 1.0 - std.f32.abs(v.to_f32() - u.to_f32() * 0.42) / (30.0 + u.to_f32() * 0.22)
+        if k > 0.0 { let i = (y * SW + x).to_u64(); c.page[i] = blend(c.page[i], SUN, std.f32.min(k * 1.4, 1.0) * 0.20 * bright * (1.0 - u.to_f32() / 420.0)) }
+    } }
+    fill(mut c.page, c.size, 0, 240, 60, SH - 240, INK, 1.0)
+    fill(mut c.page, c.size, 0, 240, 60, 2, blend(look.brick, INK, 0.4), 1.0)
+    // Ten steps.
+    for i in 0..10i32 {
+        let x = 60 + i * 31
+        let y = 240 - i * 11
+        for u in 0..31i32 { for v in 0..SH - y {
+            let c0 = if v < 2 { blend(look.brick, SUN, 0.15 + 0.07 * i.to_f32() * bright) } else if v % 11 == 10 || (u + (v / 11) * 9) % 31 == 0 { look.mortar } else { look.wall }
+            dot(mut c.page, c.size, x + u, y + v, blend(c0, INK, std.f32.min(0.15 + v.to_f32() * 0.028 + (9 - i).to_f32() * 0.045, 1.0)))
+        } }
+    }
+    for y in 130..SH { fill(mut c.page, c.size, 370, y, SW - 370, 1, blend(look.wall, INK, std.f32.min(0.2 + (y - 130).to_f32() * 0.028, 1.0)), 1.0) }
+    fill(mut c.page, c.size, 370, 130, 74, 2, blend(look.brick, SUN, 0.7 * bright), 1.0)
+    fill(mut c.page, c.size, dx - 4, dy - 8, 50, 50, WOOD, 1.0)
+    fill(mut c.page, c.size, dx, dy - 4, 42, 46, blend(MUD, CREAM, bright), 1.0)
+    fill(mut c.page, c.size, dx + 6, dy + 2, 30, 40, blend(MUD, SNOW, bright), 1.0)
+    // Nobody else comes along. Somebody watches you go.
+    if t > 3.2 { for m in [-1i32, 1] { stare(mut c.page, c.size, 24 + m * 7, 226, 4, 380, 100, t < 3.35 || (t > 4.5 && t < 4.62)) } }
+    let k = std.f32.clamp(t / 4.4, 0.0, 1.0) * 10.6
+    let x = 60.0 + k * 31.0 + 6.0
+    let y = 240.0 - std.f32.min(std.f32.floor(k), 10.0) * 11.0
+    let gone = ease(4.0, 4.6, t)
+    if gone < 1.0 { figure(mut c.page, c.size, x.to_i32(), y.to_i32() - (std.f32.abs(std.f32.sin(k * 3.1416)) * 2.0).to_i32(), a.run.hero, std.f32.sin(t * 13.0) * 3.0, blend(SNOW, CREAM, gone), 2) }
+    let n = if t < 0.9 { 0u64 } else { ((t - 0.9) * 26.0).to_u64() }
+    let one = "All checks have passed."
+    if n > 0 { tell(mut c.page, c.size, 28, 34, one[0..std.num.min(n, one.len())], SNOW) }
+    if t > 3.5 { tell(mut c.page, c.size, 28, 56, "For now.", DUST) }
+    // The light takes over at the end.
+    if t > 4.9 { c.veil(CREAM, ease(4.9, 5.4, t) * 0.8) }
+}

@@ -1,0 +1,746 @@
+namespace bpip
+
+pub const HTTP_MAX_RESPONSE_BYTES: u64 = 536_870_912u64
+pub const HTTP_MAX_REDIRECTS: u32 = 10u32
+priv const HTTP_CACHE_MAGIC: str = "BPIP-HTTP-V2\n"
+priv const BPIP_USER_AGENT: str = "pip/26.1.2 (bpip)"
+
+@derive(Eq)
+pub struct HttpOptions {
+    pub timeout_secs: u64 = 15
+    pub retries: u64 = 5
+    pub cache_dir: str = ""
+    pub no_cache: bool = false
+    pub proxy: str = ""
+    pub cert: str = ""
+    pub client_cert: str = ""
+    pub trusted_hosts: Vec<str> = []
+    pub extra_headers: Vec<(str, str)> = []
+}
+
+@derive(Eq)
+pub struct HttpResult {
+    pub status: u16
+    pub content_type: str
+    pub body: Vec<u8>
+    pub final_url: str
+}
+
+@derive(Eq, Show)
+pub struct HttpError {
+    pub url: str
+    pub message: str
+}
+
+/// Default pip-compatible cache directory:
+/// 1. `PIP_CACHE_DIR` env var if non-empty
+/// 2. macOS: `$HOME/Library/Caches/pip`
+/// 3. Linux/other: `$XDG_CACHE_HOME/pip` or `$HOME/.cache/pip`
+pub fn default_cache_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("PIP_CACHE_DIR") is .Some(dir) {
+        let trimmed = dir.trim()
+        if !trimmed.is_empty() {
+            return trimmed
+        }
+    }
+    let home = std.sys.Env.var("HOME") ?? ""
+    match std.os.target() {
+        .MacOs => {
+            if !home.is_empty() {
+                std.path.join(home, "Library/Caches/pip")
+            } else {
+                "/tmp/bpip-cache"
+            }
+        }
+        _ => {
+            if std.sys.Env.var("XDG_CACHE_HOME") is .Some(xdg) {
+                let t = xdg.trim()
+                if !t.is_empty() {
+                    return std.path.join(t, "pip")
+                }
+            }
+            if !home.is_empty() {
+                std.path.join(home, ".cache/pip")
+            } else {
+                "/tmp/bpip-cache"
+            }
+        }
+    }
+}
+
+priv fn sha256_str(s: str) -> str {
+    let bs: [u8] = s
+    sha256_hex(bs)
+}
+
+priv fn sanitize_header_line(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b != '\r' && b != '\n' {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn http_cache_key(url: str, accept: str) -> str {
+    let raw = if accept.is_empty() { url.clone() } else { "$url\n$accept" }
+    sha256_str(raw)
+}
+
+priv fn read_http_cache(cache_dir: str, url: str, accept: str) -> Option<HttpResult> needs { std.sys.Fs, std.sys.Clock } {
+    let key = http_cache_key(url, accept)
+    let path = std.path.join(std.path.join(cache_dir, "http-v2"), key)
+    if accept.contains("html") && !index_cache_is_fresh(path) {
+        return .None
+    }
+    let data = (try std.sys.Fs.read(path)).ok()
+    let .Some(bytes) = data else { return .None }
+    let view_bs: [u8] = bytes.view_of()
+    let magic_bs: [u8] = HTTP_CACHE_MAGIC
+    if view_bs.len() < magic_bs.len() {
+        return .None
+    }
+    for i in 0..magic_bs.len() {
+        if view_bs[i] != magic_bs[i] {
+            return .None
+        }
+    }
+    // Find newline after content_type
+    let pos: u64 = magic_bs.len()
+    let nl1: Option<u64> = .None
+    for i in pos..view_bs.len() {
+        if view_bs[i] == '\n' {
+            nl1 = .Some(i)
+            break
+        }
+    }
+    let .Some(end1) = nl1 else { return .None }
+    let ct = (try std.text.from_utf8_slice(view_bs[pos..end1])).ok()
+    let .Some(content_type) = ct else { return .None }
+
+    // Find newline after final_url
+    let pos2: u64 = end1 + 1
+    let nl2: Option<u64> = .None
+    for i in pos2..view_bs.len() {
+        if view_bs[i] == '\n' {
+            nl2 = .Some(i)
+            break
+        }
+    }
+    let .Some(end2) = nl2 else { return .None }
+    let fu = (try std.text.from_utf8_slice(view_bs[pos2..end2])).ok()
+    let .Some(final_url) = fu else { return .None }
+
+    let body_start = end2 + 1
+    let body_len = view_bs.len() - body_start
+    let body_buf = std.bytes.Bytes.with_capacity(body_len)
+    if body_len > 0 {
+        body_buf.push_bytes(view_bs[body_start..view_bs.len()])
+    }
+    .Some(HttpResult {
+        status: 200u16
+        content_type
+        body: std.bytes.Bytes.into_vec(move body_buf)
+        final_url
+    })
+}
+
+/// Write beside `path` and rename into place: an interrupted or concurrent run never leaves a
+/// partial cache file, which later runs would trust.
+pub fn write_cache_file(path: str, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (pid, nonce) = std.sys.Fs.temp_seed(path)
+    let tmp = "$path.tmp-$pid-$nonce"
+    errdefer { std.sys.Fs.remove(tmp) ?? () }
+    {
+        let fd = std.sys.Fs.open(tmp, .Truncate)?
+        defer std.sys.Fs.close_quiet(move fd)
+        if data.len() > 0 {
+            std.sys.Fs.write_all(fd, data)?
+        }
+    }
+    std.sys.Fs.rename(tmp, path)?
+}
+
+/// Index and find-links pages change as releases are published, so they are reused for as long as
+/// PyPI itself allows (`max-age=600`). Every other cached URL (`.metadata` files) is immutable.
+priv const INDEX_CACHE_TTL_NS: i64 = 600_000_000_000i64
+
+pub fn index_cache_is_fresh(path: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let age = std.sys.Clock.wall().ns - stat_mtime_ns(path)
+    age >= 0 && age <= INDEX_CACHE_TTL_NS
+}
+
+priv fn write_http_cache(cache_dir: str, url: str, accept: str, res: HttpResult) needs { std.sys.Fs } {
+    let dir = std.path.join(cache_dir, "http-v2")
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    let key = http_cache_key(url, accept)
+    let path = std.path.join(dir, key)
+    let ct = sanitize_header_line(res.content_type)
+    let fu = sanitize_header_line(res.final_url)
+    let cap = HTTP_CACHE_MAGIC.len() + ct.len() + 1 + fu.len() + 1 + res.body.len()
+    let buf = std.bytes.Bytes.with_capacity(cap)
+    buf.push_str(HTTP_CACHE_MAGIC)
+    buf.push_str(ct)
+    buf.push_byte('\n')
+    buf.push_str(fu)
+    buf.push_byte('\n')
+    buf.push_bytes(res.body.view_of())
+    let _ = try write_cache_file(path, buf.view_of())
+}
+
+priv fn url_matches_trusted_host(url: str, trusted_hosts: [str]) -> bool {
+    if trusted_hosts.len() == 0 {
+        return false
+    }
+    let parsed = (try std.url.parse(url)).ok()
+    let .Some(u) = parsed else { return false }
+    let host = to_ascii_lower(u.host)
+    let host_port = match u.port {
+        .Some(p) => "$host:$p"
+        .None => ""
+    }
+    for i in 0..trusted_hosts.len() {
+        let th = to_ascii_lower(trusted_hosts[i].trim())
+        if th.is_empty() {
+            continue
+        }
+        if th == host || (!host_port.is_empty() && th == host_port) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_retryable_http_status(status: u16) -> bool {
+    status == 408u16 || status == 425u16 || status == 429u16
+        || status == 500u16 || status == 502u16 || status == 503u16 || status == 504u16
+}
+
+/// Connect budgets for the first tries. Unlike a raw TCP connect timeout, libcurl's
+/// CURLOPT_CONNECTTIMEOUT_MS covers DNS + TCP + TLS handshake + HTTP/2 pool wait,
+/// so 1.5 s avoids false kills on healthy Wi-Fi while still retrying dropped SYNs quickly.
+priv const FAST_CONNECT_MS: [u64; 2] = [1_500u64, 3_000u64]
+priv const CURL_ERR_CONNECT_TIMEOUT: i32 = -1001i32
+
+priv fn is_fast_connect_timeout(code: i32) -> bool {
+    code == CURL_ERR_CONNECT_TIMEOUT
+}
+
+priv fn curl_error_message(code: i32) -> str {
+    if code == CURL_ERR_CONNECT_TIMEOUT {
+        "connection timed out"
+    } else if code == -1003i32 {
+        "response exceeded maximum size limit"
+    } else if code == -6i32 {
+        "could not resolve host"
+    } else if code == -7i32 {
+        "failed to connect to server"
+    } else if code == -28i32 {
+        "request timed out"
+    } else if code == -35i32 || code == -51i32 || code == -60i32 {
+        "TLS/SSL verification failed"
+    } else if code == -56i32 {
+        "network receive error"
+    } else {
+        "HTTP transport error (curl code $code)"
+    }
+}
+
+priv fn join_extra_headers(headers: [(str, str)]) -> str {
+    if headers.len() == 0 {
+        return ""
+    }
+    let buf = std.bytes.Bytes.new()
+    for i in 0..headers.len() {
+        if i > 0 {
+            buf.push_byte('\n')
+        }
+        buf.push_str(sanitize_header_line(headers[i].0))
+        buf.push_str(": ")
+        buf.push_str(sanitize_header_line(headers[i].1))
+    }
+    buf.to_str() ?? ""
+}
+
+/// Single libcurl HTTP/2 GET with short connect-timeout retry schedule.
+priv fn http_get_libcurl_once(
+    req_url: str,
+    accept: str,
+    extra_hdrs: str,
+    insecure: bool,
+    connect_ms: u64,
+    total_ms: u64,
+    opts: HttpOptions
+) -> (i32, str, str, Vec<u8>) needs { FastHttp } {
+    let accept_val = if accept.is_empty() { "*/*" } else { accept.clone() }
+    FastHttp.get_mem(
+        req_url,
+        accept_val,
+        BPIP_USER_AGENT,
+        extra_hdrs,
+        opts.proxy,
+        opts.cert,
+        opts.client_cert,
+        insecure,
+        connect_ms.to_i64(),
+        total_ms.to_i64(),
+        HTTP_MAX_RESPONSE_BYTES
+    )
+}
+
+/// Perform an HTTP/2 GET via the multiplexed libcurl reactor, retrying stalled connects quickly.
+priv fn http_get_libcurl(req_url: str, accept: str, opts: HttpOptions) -> HttpResult
+    needs { FastHttp }
+    fails { HttpError }
+{
+    let t_secs = if opts.timeout_secs > 0 { opts.timeout_secs } else { 15u64 }
+    let t_ms = t_secs * 1000u64
+    let extra_hdrs = join_extra_headers(opts.extra_headers.view_of())
+    let insecure = url_matches_trusted_host(req_url, opts.trusted_hosts.view_of())
+
+    for budget in FAST_CONNECT_MS {
+        if budget >= t_ms {
+            break
+        }
+        let (st, ct, final_url, body) = http_get_libcurl_once(
+            req_url,
+            accept,
+            extra_hdrs,
+            insecure,
+            budget,
+            t_ms,
+            opts
+        )
+        if st >= 100i32 {
+            return HttpResult {
+                status: st.to_u16()
+                content_type: ct
+                body
+                final_url
+            }
+        }
+        if !is_fast_connect_timeout(st) {
+            fail HttpError {
+                url: req_url.clone()
+                message: curl_error_message(st)
+            }
+        }
+    }
+
+    let (st, ct, final_url, body) = http_get_libcurl_once(
+        req_url,
+        accept,
+        extra_hdrs,
+        insecure,
+        t_ms,
+        t_ms,
+        opts
+    )
+    if st >= 100i32 {
+        return HttpResult {
+            status: st.to_u16()
+            content_type: ct
+            body
+            final_url
+        }
+    }
+    fail HttpError {
+        url: req_url.clone()
+        message: curl_error_message(st)
+    }
+}
+
+/// Submit a non-blocking HTTP/2 request onto `batch_h` (returns immediately in <2 us).
+pub fn http_submit_batch_req(
+    batch_h: u64,
+    tag: u64,
+    req_url: str,
+    accept: str,
+    opts: HttpOptions,
+    connect_ms: u64
+) -> i32 needs { FastHttp } {
+    let t_secs = if opts.timeout_secs > 0 { opts.timeout_secs } else { 15u64 }
+    let idle_ms = t_secs * 1000u64
+    let accept_val = if accept.is_empty() { "*/*" } else { accept.clone() }
+    let extra_hdrs = join_extra_headers(opts.extra_headers.view_of())
+    let insecure = url_matches_trusted_host(req_url, opts.trusted_hosts.view_of())
+    FastHttp.batch_submit(
+        batch_h,
+        tag,
+        req_url,
+        accept_val,
+        BPIP_USER_AGENT,
+        extra_hdrs,
+        opts.proxy,
+        opts.cert,
+        opts.client_cert,
+        insecure,
+        connect_ms.to_i64(),
+        idle_ms.to_i64(),
+        HTTP_MAX_RESPONSE_BYTES
+    )
+}
+
+/// Fire-and-forget HTTP/2 connection warm-up (e.g. pre-dialling `files.pythonhosted.org` at t=0).
+pub fn http_preconnect_origin(origin_url: str, opts: HttpOptions) needs { FastHttp } {
+    let insecure = url_matches_trusted_host(origin_url, opts.trusted_hosts.view_of())
+    FastHttp.preconnect(origin_url, BPIP_USER_AGENT, opts.proxy, opts.cert, opts.client_cert, insecure)
+}
+
+/// Verify in-memory downloaded archive bytes and atomically persist them into the wheel cache.
+pub fn save_verified_archive_bytes(
+    url: str,
+    data: [u8],
+    index_hashes: [(str, str)],
+    required_hashes: [(str, str)],
+    opts: HttpOptions
+) -> str needs { std.sys.Fs, std.sys.Env } fails { HttpError } {
+    let frag_hash = url_fragment_hash(url)
+    if required_hashes.len() > 0 {
+        verify_download_hashes(url, data, frag_hash, required_hashes)?
+    } else {
+        verify_download_hashes(url, data, frag_hash, index_hashes)?
+    }
+    let clean_url = strip_url_fragment(url)
+    let target_dir = archive_cache_dir(opts)
+    let cache_path = archive_cache_path(clean_url, target_dir)
+    let saved = try {
+        std.sys.Fs.make_dir_all(target_dir)?
+        write_cache_file(cache_path, data)?
+    }
+    if saved.is_ok() {
+        return cache_path
+    }
+    fail HttpError {
+        url: url.clone()
+        message: "failed writing archive to cache '$cache_path'"
+    }
+}
+
+priv fn clone_str_pairs(xs: [(str, str)]) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for i in 0..xs.len() {
+        out.push((xs[i].0.clone(), xs[i].1.clone()))
+    }
+    out
+}
+
+/// Perform an HTTP/HTTPS GET with disk caching, native Blood HTTP/TLS + redirects,
+/// retries, and automatic `/usr/bin/curl -fsSL` fallback for proxies/custom CAs/TLS 1.2.
+/// True for a JSON reply that is cut short or is not an object, such as one from a broken proxy.
+pub fn is_damaged_json(res: HttpResult) -> bool {
+    if !to_ascii_lower(res.content_type).contains("json") {
+        return false
+    }
+    let end = res.body.len()
+    while end > 0 && res.body[end - 1] <= 32u8 {
+        end -= 1
+    }
+    end == 0 || res.body[end - 1] != '}'
+}
+
+/// Whether files can be created under `cache_dir`.
+pub fn cache_is_writable(cache_dir: str) -> bool needs { std.sys.Fs } {
+    let dir = std.path.join(cache_dir, "tmp")
+    let (pid, nonce) = std.sys.Fs.temp_seed(dir)
+    let probe = std.path.join(dir, "probe-$pid-$nonce")
+    let empty: Vec<u8> = []
+    let made = try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write(probe, empty)?
+    }
+    let _ = try std.sys.Fs.remove(probe)
+    made.is_ok()
+}
+
+pub fn http_get(url: str, accept: str, opts: HttpOptions) -> HttpResult
+    needs { std.sys.Fs, std.sys.Clock, FastHttp }
+    fails { HttpError }
+{
+    let req_url = strip_url_fragment(url)
+    let use_cache = !opts.no_cache && !opts.cache_dir.is_empty()
+    if use_cache {
+        if read_http_cache(opts.cache_dir, req_url, accept) is .Some(cached) {
+            return cached
+        }
+    }
+
+    let max_attempts = if opts.retries > 0 { opts.retries + 1 } else { 1u64 }
+    let attempt: u64 = 0
+    let last_err: Option<HttpError> = .None
+    let final_opt: Option<HttpResult> = .None
+    while attempt < max_attempts {
+        let res_try = try http_get_libcurl(req_url, accept, opts)
+        match move res_try {
+            .Ok(res) => {
+                if is_retryable_http_status(res.status) && attempt + 1 < max_attempts {
+                    std.sys.Clock.sleep(std.time.Duration { ns: ((attempt + 1) * 250_000_000u64).to_i64() })
+                    attempt += 1
+                    continue
+                }
+                final_opt = .Some(move res)
+                break
+            }
+            .Err(err) => {
+                last_err = .Some(err)
+                if attempt + 1 < max_attempts {
+                    std.sys.Clock.sleep(std.time.Duration { ns: ((attempt + 1) * 250_000_000u64).to_i64() })
+                    attempt += 1
+                    continue
+                }
+                break
+            }
+        }
+    }
+
+    let final_res = match move final_opt {
+        .Some(r) => move r
+        .None => match move last_err {
+            .Some(e) => fail e
+            .None => fail HttpError { url: req_url.clone(), message: "HTTP request failed" }
+        }
+    }
+
+    if use_cache && final_res.status == 200u16 && !is_damaged_json(final_res) {
+        write_http_cache(opts.cache_dir, req_url, accept, final_res)
+    }
+    final_res
+}
+
+priv fn sanitize_cache_filename(name: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(name.len())
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b == '/' || b == '\\' || b == '\0' || b == '\r' || b == '\n' {
+            out.push_byte('_')
+        } else {
+            out.push_byte(b)
+        }
+    }
+    let s = out.to_str() ?? ""
+    if s.is_empty() || s == "." || s == ".." {
+        "download"
+    } else {
+        s
+    }
+}
+
+priv fn strip_file_url(url: str) -> str {
+    let clean = strip_url_fragment(url)
+    if clean.starts_with("file://localhost/") {
+        let tail: view str = clean[16..clean.len()]
+        url_percent_decode(tail.to_owned())
+    } else if clean.starts_with("file://") {
+        let tail: view str = clean[7..clean.len()]
+        url_percent_decode(tail.to_owned())
+    } else {
+        clean
+    }
+}
+
+/// Verify downloaded bytes against an optional URL fragment hash (ALWAYS enforced if supported)
+/// and `expected_hashes` (matches ANY entry in the list, matching pip `--hash` semantics).
+priv fn verify_download_hashes(
+    url: str,
+    data: [u8],
+    frag_hash: Option<(str, str)>,
+    expected_hashes: [(str, str)],
+) fails { HttpError } {
+    let computed: Map<str, str> = Map.new()
+
+    if frag_hash is .Some((alg, want)) {
+        let norm_alg = to_ascii_lower(alg)
+        let got_opt: Option<str> = match computed.get_view(norm_alg) {
+            .Some(v) => .Some(v.to_owned())
+            .None => .None
+        }
+        if got_opt.is_none() {
+            if hash_hex(norm_alg, data) is .Some(h) {
+                computed.insert(norm_alg.clone(), h.clone())
+                got_opt = .Some(h)
+            }
+        }
+        if got_opt is .Some(got) {
+            if !eq_ascii_icase(got, want) {
+                fail HttpError {
+                    url: url.clone()
+                    message: "THESE PACKAGES DO NOT MATCH THE HASHES: expected $norm_alg=$want, got $got"
+                }
+            }
+        }
+    }
+
+    if expected_hashes.len() > 0 {
+        let matched = false
+        let supported_seen = false
+        for i in 0..expected_hashes.len() {
+            let norm_alg = to_ascii_lower(expected_hashes[i].0)
+            let want = expected_hashes[i].1
+            let got_opt: Option<str> = match computed.get_view(norm_alg) {
+                .Some(v) => .Some(v.to_owned())
+                .None => .None
+            }
+            if got_opt.is_none() {
+                if hash_hex(norm_alg, data) is .Some(h) {
+                    computed.insert(norm_alg.clone(), h.clone())
+                    got_opt = .Some(h)
+                }
+            }
+            if got_opt is .Some(got) {
+                supported_seen = true
+                if eq_ascii_icase(got, want) {
+                    matched = true
+                    break
+                }
+            }
+        }
+        if supported_seen && !matched {
+            fail HttpError {
+                url: url.clone()
+                message: "THESE PACKAGES DO NOT MATCH THE HASHES for $url"
+            }
+        }
+    }
+}
+
+priv fn archive_cache_dir(opts: HttpOptions) -> str needs { std.sys.Env } {
+    if !opts.no_cache {
+        let base = if !opts.cache_dir.is_empty() {
+            opts.cache_dir.clone()
+        } else {
+            default_cache_dir()
+        }
+        std.path.join(base, "wheels")
+    } else {
+        let env_tmp = std.sys.Env.var("TMPDIR") ?? "/tmp"
+        let tbase = if env_tmp.is_empty() { "/tmp" } else { env_tmp }
+        std.path.join(tbase, "bpip-dl")
+    }
+}
+
+priv fn archive_cache_path(clean_url: str, dir: str) -> str {
+    let fname = sanitize_cache_filename(url_filename(clean_url))
+    std.path.join(dir, "${sha256_str(clean_url)}-$fname")
+}
+
+pub fn archive_is_cached(url: str, opts: HttpOptions) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let path = archive_cache_path(strip_url_fragment(url), archive_cache_dir(opts))
+    (try std.sys.Fs.exists(path)).ok() ?? false
+}
+
+/// Download a distribution artifact into the local wheel cache (with instant warm-cache hit,
+/// `file://` passthrough, pip hash verification, and fast disk write).
+pub fn download_to_cache(url: str, expected_hashes: [(str, str)], opts: HttpOptions) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, FastHttp }
+    fails { HttpError }
+{
+    download_to_cache_fast(url, expected_hashes, expected_hashes, opts)?
+}
+
+/// Fast cache-aware download: `index_hashes` are verified on network download before writing to cache;
+/// `required_hashes` (user `--hash=`) are also verified on warm cache hits. When `required_hashes` is
+/// empty, a warm cache hit returns immediately without re-reading and re-hashing megabytes of wheels.
+pub fn download_to_cache_fast(
+    url: str,
+    index_hashes: [(str, str)],
+    required_hashes: [(str, str)],
+    opts: HttpOptions,
+) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, FastHttp }
+    fails { HttpError }
+{
+    let frag_hash = url_fragment_hash(url)
+    if url.starts_with("file://") {
+        let local = strip_file_url(url)
+        if frag_hash.is_some() || required_hashes.len() > 0 {
+            let data = try {
+                std.sys.Fs.read(local)?
+            } catch {
+                io_err => fail HttpError {
+                    url: url.clone()
+                    message: "failed to read local file $local: ${std.text.show(io_err)}"
+                }
+            }
+            verify_download_hashes(url, data.view_of(), frag_hash, required_hashes)?
+        }
+        return local
+    }
+
+    let clean_url = strip_url_fragment(url)
+    let target_dir = archive_cache_dir(opts)
+    let cache_path = archive_cache_path(clean_url, target_dir)
+
+    // Warm hit: nothing is read once the wheel is unpacked, because it passed its index hash first.
+    // Until then, or with an explicit --hash, the cached bytes are checked and replaced if damaged.
+    if !opts.no_cache {
+        let exists = (try std.sys.Fs.exists(cache_path)).ok() ?? false
+        if exists {
+            if required_hashes.len() == 0 && (index_hashes.len() == 0 || load_cached_wheel_meta(cache_path, opts.cache_dir).is_some()) {
+                return cache_path
+            }
+            let check = if required_hashes.len() > 0 { required_hashes } else { index_hashes }
+            if (try std.sys.Fs.read(cache_path)).ok() is .Some(cached_bytes) {
+                let verified = try verify_download_hashes(url, cached_bytes.view_of(), frag_hash, check)
+                if verified.is_ok() {
+                    return cache_path
+                }
+            }
+        }
+    }
+
+    // Download without duplicating large binary into http-v2 cache
+    let dl_opts = HttpOptions {
+        timeout_secs: opts.timeout_secs
+        retries: opts.retries
+        cache_dir: opts.cache_dir.clone()
+        no_cache: true
+        proxy: opts.proxy.clone()
+        cert: opts.cert.clone()
+        client_cert: opts.client_cert.clone()
+        trusted_hosts: opts.trusted_hosts.clone()
+        extra_headers: clone_str_pairs(opts.extra_headers.view_of())
+    }
+    let res = http_get(clean_url, "*/*", dl_opts)?
+    if res.status < 200u16 || res.status >= 300u16 {
+        fail HttpError {
+            url: url.clone()
+            message: "HTTP ${res.status} error downloading $clean_url"
+        }
+    }
+
+    if required_hashes.len() > 0 {
+        verify_download_hashes(url, res.body.view_of(), frag_hash, required_hashes)?
+    } else {
+        verify_download_hashes(url, res.body.view_of(), frag_hash, index_hashes)?
+    }
+
+    let saved = try {
+        std.sys.Fs.make_dir_all(target_dir)?
+        write_cache_file(cache_path, res.body.view_of())?
+    }
+    if saved.is_ok() {
+        return cache_path
+    }
+    // The cache is read-only or full: carry on from the temporary directory, as with --no-cache-dir.
+    let tmp_dir = archive_cache_dir(dl_opts)
+    let tmp_path = archive_cache_path(clean_url, tmp_dir)
+    try {
+        std.sys.Fs.make_dir_all(tmp_dir)?
+        write_cache_file(tmp_path, res.body.view_of())?
+    } catch {
+        io_err => fail HttpError {
+            url: url.clone()
+            message: "failed to save downloaded file to $tmp_path: ${std.text.show(io_err)}"
+        }
+    }
+
+    tmp_path
+}
+
+test "only a connect-phase timeout earns a quick retry" {
+    assert is_fast_connect_timeout(CURL_ERR_CONNECT_TIMEOUT)
+    assert !is_fast_connect_timeout(-28i32)
+    assert !is_fast_connect_timeout(-60i32)
+}

@@ -1,0 +1,91 @@
+/// For tools that play the game without a page, to see whether it can be won, how fast it is, and whether it
+/// ever stops. The page calls nothing in here.
+namespace codebasement
+
+priv fn number_of(b: Breed) -> u32 {
+    for k in 0..BREEDS.len() { if BREEDS[k] == b { return k.to_u32() } }
+    99
+}
+
+/// Starts a run that plays itself: well, or about as badly as somebody new to it.
+@export("app_watch")
+pub fn app_watch(handle: u64, seed: u64, hero: u32, level: u32, clumsy: u32) {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return }
+    m.app.hero = hero.to_u64()
+    m.app.level = level.to_u64()
+    m.app.told = true
+    m.app.descend()
+    m.app.run.begin(seed, HEROES[hero.to_u64()], LEVELS[level.to_u64()])
+    m.app.run.bot.on = true
+    m.app.run.bot.clumsy = clumsy != 0
+    std.hot.box_put<Machine>(handle, move m)
+}
+
+/// How a run is going: a number for each `what`.
+@export("app_state")
+pub fn app_state(handle: u64, what: u32) -> u32 {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
+    let x = match what {
+        0 => (match m.app.run.stage { .Play => 0u32, .Versus => 1, .Descend => 2, .Dead => 3, .Won => 4 })
+        1 => m.app.run.room.to_u32()
+        2 => m.app.run.me.hearts
+        3 => m.app.run.wounds.to_u32()
+        4 => m.app.run.beasts.len().to_u32()
+        5 => m.app.run.time.to_u32()
+        6 => m.app.run.me.tokens.to_u32()
+        7 => (if m.app.run.boss is .Some(b) { b.hp.to_u32() } else { 0 })
+        8 => m.app.run.owned.len().to_u32()
+        9 => m.app.run.kills.to_u32()
+        10 => m.app.run.depth.to_u32()
+        11 => (match m.app.screen { .Title => 0u32, .Guide => 1, .Log => 2, .Settings => 3, .Play => 4, .Pause => 5, .Plan => 6, .Keys => 7, .Tale => 8, .Samples => 9 })
+        12 => (if m.app.run.boss is .Some(b) { match b.form { .Giant => 1, .Worm => 2, .Eye => 3 } } else { 0 })
+        13 => (m.app.run.kit.damage / m.app.run.kit.wait * m.app.run.kit.count.to_f32() * 10.0).to_u32()
+        14 => (match m.app.run.floor.chambers[m.app.run.room].role { .Start => 0u32, .Fight => 1, .Legacy => 2, .Treasure => 3, .Shop => 4, .Secret => 5, .Boss => 6 })
+        15 => m.app.run.me.x.to_u32()
+        16 => m.app.run.me.y.to_u32()
+        17 => (if m.app.run.survey.blocks.is_empty() { 99 } else { number_of(m.app.run.survey.traits(m.app.run.blame).breed) })
+        18 => m.app.run.me.most
+        // The first monster: where it is, what it is, how whole.
+        20 | 21 | 22 | 23 => (if m.app.run.beasts.is_empty() { 0 } else if what == 20 { m.app.run.beasts[0].x.to_u32() } else if what == 21 { m.app.run.beasts[0].y.to_u32() } else if what == 22 { number_of(m.app.run.beasts[0].traits.breed) } else { (m.app.run.beasts[0].hp * 10.0).to_u32() })
+        24 => m.app.run.floor.chambers[m.app.run.room].rocks.len().to_u32()
+        25 => (if m.app.run.boss is .Some(b) { match b.deed { .Walk => 1u32, .Raise => 2, .Pound => 3, .Crouch => 4, .Jump => 5, .Hurl => 6, .Burst => 7, .Whirl => 8, .Call => 9, .Fade => 10, _ => 11 } } else { 0 })
+        26 => m.app.run.rings.len().to_u32()
+        27 => (match m.app.run.style { .Sketch => 1u32, .Pipes => 2, .Paper => 3 })
+        28 => m.app.run.survey.blocks.len().to_u32()
+        // What a block of the project is, or 99 if it never shows up.
+        x if x >= 1000 => (if (x - 1000).to_u64() >= m.app.run.survey.blocks.len() || !m.app.run.survey.lively((x - 1000).to_u64()) { 99 } else { number_of(m.app.run.survey.traits((x - 1000).to_u64()).breed) })
+        _ => m.app.run.floors.len().to_u32()
+    }
+    std.hot.box_put<Machine>(handle, move m)
+    x
+}
+
+/// Puts `n` monsters of one kind into this room, as if its code gave a reason for them.
+@export("app_meet")
+pub fn app_meet(handle: u64, breed: u32, n: u32) {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return }
+    m.app.run.stage = .Play
+    m.app.run.beasts = []
+    m.app.run.later = []
+    m.app.run.pools = []
+    let room = m.app.run.room
+    m.app.run.floor.chambers[room].done = false
+    let k: u64 = 0
+    let left = n
+    while left > 0 && k < m.app.run.survey.blocks.len() * 4 {
+        let b = (k * 37 + 11) % m.app.run.survey.blocks.len()
+        k += 1
+        if m.app.run.survey.lively(b) && m.app.run.survey.traits(b).breed == BREEDS[breed.to_u64()] { m.app.run.spawn(b); left -= 1 }
+    }
+    std.hot.box_put<Machine>(handle, move m)
+}
+
+/// Gives you a package that does this.
+@export("app_give")
+pub fn app_give(handle: u64, effect: u32) {
+    let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return }
+    let at: Option<u64> = .None
+    for i in 0..m.app.run.shelf.len() { if m.app.run.shelf[i].gives == PLAIN[effect.to_u64()] { at = .Some(i) } }
+    if at is .Some(i) { m.app.run.take(i); m.app.run.pride = 0.0 }
+    std.hot.box_put<Machine>(handle, move m)
+}

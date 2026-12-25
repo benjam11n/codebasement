@@ -1,0 +1,572 @@
+/// The monsters: each is one function, made of its own text, and behaves the way its code is written.
+namespace codebasement
+
+/// A letter of its body. `rank` says when it falls off, from 0 (last) to 1.
+@derive(Copy)
+pub struct Cell { pub x: f32, pub y: f32, pub ch: u8, pub hue: Hue, pub rank: f32 }
+
+/// What it is doing. Rest, then a warning you can see, then the thing itself, and after that it may need a break.
+@derive(Copy, Eq)
+pub enum Act { Rest, Warn, Go, Dizzy }
+
+pub struct Beast {
+    pub block: u64
+    pub traits: Traits
+    pub cells: Vec<Cell>
+    pub x: f32, pub y: f32, pub vx: f32, pub vy: f32
+    pub r: f32
+    pub hp: f32
+    pub full: f32
+    pub shield: u64
+    pub guard: u64
+    /// Where it looks. Only what carries a shield or aims cares.
+    pub face: f32
+    pub flash: f32
+    /// Seconds until something that touches it can hurt it again.
+    pub stung: f32
+    /// Less than 0 while it is still appearing.
+    pub age: f32
+    pub act: Act
+    /// Seconds of that left.
+    pub load: f32
+    pub drip: f32
+    /// 0 when it is there, 1 when it has vanished.
+    pub gone: f32
+    pub to: Point
+    pub copy: u64
+    pub side: f32
+    pub burning: f32
+    pub cold: f32
+    /// Many use it: bigger, and worth more.
+    pub crown: bool
+    /// Seconds in which it can't move at all.
+    pub frozen: f32
+    /// Seconds for which it is startled: somebody next to it has just burst.
+    pub fright: f32
+    /// Layers it still has inside, or small ones it can still make.
+    pub count: u64
+    /// A number of its own, and that of whoever made it, or 0.
+    pub id: u64
+    pub made_by: u64
+    stuck: f32
+}
+
+/// How big a function of this many lines is.
+pub fn girth(lines: u64) -> f32 { std.f32.clamp(19.0 + std.f32.sqrt(lines.to_f32()) * 1.8, 24.0, 40.0) }
+
+/// Whether its shield is between it and a point.
+pub fn Beast.faces(b: Beast, x: f32, y: f32) -> bool {
+    let (s, c) = std.f32.sin_cos(b.face)
+    let dx = x - b.x
+    let dy = y - b.y
+    (dx * c + dy * s) > 0.42 * std.f32.sqrt(dx * dx + dy * dy)
+}
+
+/// Fills a shape with the function's text. Every kind has its outline, and everybody a few lumps of their own.
+pub fn flesh(s: Survey, b: u64, r: f32, breed: Breed) -> Vec<Cell> {
+    let script = Script.read(s.code(b))
+    // Rather code than comments, if there is some.
+    let code: Vec<Ink> = []
+    for i in script.inks { if i.ch != ' ' && i.hue != Hue.Note { code.push(i) } }
+    if code.len() < 12 { code = []; for i in script.inks { if i.ch != ' ' { code.push(i) } } }
+    let dice = Dice.new(b * 977 + 5)
+    let a = 2.0 + dice.pick(3).to_f32()
+    let pa = dice.between(0.0, 6.28)
+    let out: Vec<Cell> = []
+    if code.is_empty() { return out }
+    let k: u64 = 0
+    let y = -r * 1.1
+    while y <= r * 1.1 {
+        let x = -r * 1.2
+        while x <= r * 1.2 {
+            let t = std.f32.atan2(y, x)
+            let d = std.f32.sqrt(x * x + y * y)
+            let inside = match breed {
+                // Square shoulders.
+                .Brute => std.f32.abs(x) < r * 1.02 && std.f32.abs(y) < r * 0.94 && std.f32.abs(x) + std.f32.abs(y) < r * 1.62
+                // A hood, open at the bottom.
+                .Ghost => (y < 0.0 && d < r) || (y >= 0.0 && std.f32.abs(x) < r * (0.98 - 0.12 * y / r) && y < r * (0.86 + 0.16 * std.f32.sin(x * 0.5)))
+                // Two heads already.
+                .Splitter => (x + r * 0.42) * (x + r * 0.42) + y * y < r * r * 0.42 || (x - r * 0.42) * (x - r * 0.42) + y * y < r * r * 0.42
+                // Tall and thin.
+                .Sniper => x * x / (r * r * 0.62) + y * y / (r * r * 1.14) < 1.0
+                .Roller => d < r * 0.98
+                _ => d < r * (0.95 + 0.07 * std.f32.sin(t * a + pa))
+            }
+            if inside {
+                let ink = code[k % code.len()]
+                out.push(Cell { x, y, ch: ink.ch, hue: ink.hue, rank: dice.roll() })
+                k += 1
+            }
+            x += 15.0
+        }
+        y += 18.0
+    }
+    out
+}
+
+/// Rooms are large, and so are their steps.
+const STRIDE: f32 = 1.25
+
+/// How far to either side of where you aim you can see, as an angle.
+pub const LOOK: f32 = 0.46
+
+/// How wide it is when it comes to getting through somewhere.
+pub fn Beast.hips(b: Beast) -> f32 { std.f32.min(b.r * 0.78, 19.0) }
+
+/// The places in this room that you can get to from where you are, on the grid that the rocks are on.
+pub fn Run.ground(r: Run) -> Vec<Point> {
+    let (hw, hh) = r.half()
+    let w = hw * 2.0 / ACROSS.to_f32()
+    let h = hh * 2.0 / DOWNWARD.to_f32()
+    let seen: Vec<bool> = Vec.filled((ACROSS * DOWNWARD).to_u64(), false)
+    let todo: Vec<(i32, i32)> = [(std.num.clamp(((r.me.x - MID_X + hw) / w).to_i32(), 0, ACROSS - 1), std.num.clamp(((r.me.y - MID_Y + hh) / h).to_i32(), 0, DOWNWARD - 1))]
+    seen[(todo[0].1 * ACROSS + todo[0].0).to_u64()] = true
+    let out: Vec<Point> = []
+    let at: u64 = 0
+    while at < todo.len() {
+        let c = todo[at]
+        at += 1
+        out.push(Point { x: MID_X - hw + (c.0.to_f32() + 0.5) * w, y: MID_Y - hh + (c.1.to_f32() + 0.5) * h })
+        for d in WAY {
+            let u = c.0 + d.0
+            let v = c.1 + d.1
+            if u < 0 || v < 0 || u >= ACROSS || v >= DOWNWARD || seen[(v * ACROSS + u).to_u64()] { continue }
+            if r.blocked(MID_X - hw + (u.to_f32() + 0.5) * w, MID_Y - hh + (v.to_f32() + 0.5) * h) { continue }
+            seen[(v * ACROSS + u).to_u64()] = true
+            todo.push((u, v))
+        }
+    }
+    out
+}
+
+/// Puts a function into the room, away from you and from the others.
+pub fn Run.spawn(mut r: Run, block: u64) {
+    let size = girth(r.survey.blocks[block].lines())
+    let spots = r.ground()
+    let p = spots[0]
+    let top: f32 = -1.0e9
+    for s in spots {
+        let d = std.f32.sqrt((s.x - r.me.x) * (s.x - r.me.x) + (s.y - r.me.y) * (s.y - r.me.y))
+        let v = r.dice.between(0.0, 100.0) + if d < 290.0 { (d - 290.0) * 3.0 } else { 0.0 }
+        for b in r.beasts { if std.f32.abs(b.x - s.x) < b.r + size && std.f32.abs(b.y - s.y) < b.r + size { v -= 90.0 } }
+        for c in r.floor.chambers[r.room].barrels { if std.f32.abs(c.x - s.x) + std.f32.abs(c.y - s.y) < 30.0 { v -= 200.0 } }
+        if v > top { top = v; p = s }
+    }
+    p = r.push_out(p.x, p.y, std.f32.min(size, 19.0), true)
+    r.spawn_at(block, p, 0, -0.75 - r.dice.between(0.0, 0.3))
+}
+
+pub fn Run.spawn_at(mut r: Run, block: u64, p: Point, copy: u64, age: f32) {
+    let q = r.survey.traits(block)
+    let shrink: f32 = if copy == 0 { 1.0 } else if copy == 1 { 0.7 } else { 0.5 }
+    let size = std.f32.max(girth(q.lines) * shrink, 15.0)
+    let own: f32 = match q.breed {
+        .Grunt => 11.0, .Spiker => 17.0, .Roller => 16.0, .Blinker => 15.0, .Warden => 17.0, .Splitter => 17.0, .Ghost => 13.0, .Sniper => 15.0, .Brute => 40.0, .Listener => 15.0
+        .Logger => 13.0, .Timer => 12.0, .Thrower => 15.0, .Builder => 21.0, .Nested => 26.0, .Switcher => 16.0, .Helper => 12.0, .Copycat => 15.0, .Getter => 17.0, .Regex => 16.0
+    }
+    // Further down they last longer, because by then you hit harder.
+    let hp = (own + std.f32.min(std.f32.sqrt(q.lines.to_f32()) * 1.4, 16.0)) * shrink * shrink * DEEPER[r.depth] * r.level.tough()
+    let guard: u64 = if q.breed == Breed.Warden && copy == 0 { std.num.min(5 + q.tries * 2, 11) } else { 0 }
+    r.born += 1
+    r.beasts.push(Beast {
+        block, traits: q, cells: flesh(r.survey, block, size, q.breed), x: p.x, y: p.y, vx: 0.0, vy: 0.0, r: size, hp, full: hp, shield: guard, guard, face: std.f32.atan2(r.me.y - p.y, r.me.x - p.x)
+        flash: 0.0, stung: 0.0, age, act: .Rest, load: r.dice.between(0.7, 2.0), drip: if q.breed == Breed.Timer { FUSE } else { 0.0 }, gone: 0.0, to: p, copy, side: if r.dice.roll() < 0.5 { 1.0 } else { -1.0 }
+        burning: 0.0, cold: 0.0, crown: false, frozen: 0.0, fright: 0.0, count: match q.breed { .Nested => 2, .Builder => 4, _ => 0 }, id: r.born, made_by: 0, stuck: 0.0
+    })
+}
+
+/// Makes one of them the king of the room.
+pub fn Run.crown(mut r: Run, i: u64) {
+    r.beasts[i].crown = true
+    r.beasts[i].hp *= 2.1
+    r.beasts[i].full = r.beasts[i].hp
+    r.beasts[i].r = std.f32.min(r.beasts[i].r * 1.3, 48.0)
+    r.beasts[i].cells = flesh(r.survey, r.beasts[i].block, r.beasts[i].r, r.beasts[i].traits.breed)
+    if r.beasts[i].guard > 0 { r.beasts[i].guard += 4; r.beasts[i].shield += 4 }
+}
+
+/// A shot against a shield.
+fn Run.dent(mut r: Run, i: u64, d: Dart) -> u32 {
+    r.beasts[i].shield -= 1
+    r.spray(d.x, d.y, 5, 160.0, SHOTS)
+    if r.beasts[i].shield > 0 { return TINK }
+    r.spray(r.beasts[i].x, r.beasts[i].y, 40, 260.0, SHOTS)
+    r.shake = std.f32.max(r.shake, 0.4)
+    r.beasts[i].act = .Dizzy
+    r.beasts[i].load = 0.9
+    BREAK
+}
+
+/// How much more they take on every floor further down.
+pub const DEEPER: [f32; 3] = [1.0, 1.35, 1.75]
+
+/// Hurts one of them.
+pub fn Run.hit(mut r: Run, i: u64, power: f32, x: f32, y: f32, crit: bool) -> u32 {
+    // Those who are dead already lie there until the end of the frame.
+    if r.beasts[i].hp <= 0.0 { return 0 }
+    r.beasts[i].flash = 1.0
+    r.ear = x
+    r.ping = 0.94 + 0.26 * (1.0 - std.f32.clamp(r.beasts[i].hp / r.beasts[i].full, 0.0, 1.0))
+    r.spray(x, y, if crit { 12 } else { 5 }, 150.0, if crit { GOLD } else { r.beasts[i].traits.breed.colour() })
+    if r.pips.len() < 60 { r.pips.push(Pip { x: x + r.dice.between(-6.0, 6.0), y: r.beasts[i].y - r.beasts[i].r * 0.6, n: std.f32.round(power * 10.0).to_u32(), age: 0.0, crit }) }
+    let before = r.beasts[i].hp / r.beasts[i].full
+    r.beasts[i].hp -= power
+    // What is nearly dead gets collected.
+    if r.kit.reap && r.beasts[i].hp > 0.0 && r.beasts[i].hp < r.beasts[i].full * 0.18 { r.beasts[i].hp = 0.0; r.spray(x, y, 14, 220.0, SNOW) }
+    let after = std.f32.max(r.beasts[i].hp / r.beasts[i].full, 0.0)
+    // The letters it loses.
+    for k in 0..r.beasts[i].cells.len() {
+        let c = r.beasts[i].cells[k]
+        if c.rank < after || c.rank >= before { continue }
+        r.letter_at(r.beasts[i].x + c.x, r.beasts[i].y + c.y, c.ch, c.hue, if after <= 0.0 { 230.0 } else { 110.0 })
+    }
+    if r.beasts[i].hp > 0.0 { r.unpack(i); return HIT }
+    r.kills += 1
+    // Big ones go down with a low sound. Several in a row climb.
+    r.chain = if r.clock - r.chained < 1.3 { std.num.min(r.chain + 1, 6) } else { 0 }
+    r.chained = r.clock
+    r.tone = 1.24 - r.beasts[i].r * 0.010 + r.chain.to_f32() * 0.07
+    for k in 0..r.beasts.len() { if k != i && std.f32.abs(r.beasts[k].x - r.beasts[i].x) + std.f32.abs(r.beasts[k].y - r.beasts[i].y) < 260.0 { r.beasts[k].fright = 0.5 } }
+    r.shake = std.f32.max(r.shake, 0.35 + r.beasts[i].r * 0.012)
+    r.freeze = std.f32.max(r.freeze, 0.035)
+    let at = Point { x: r.beasts[i].x, y: r.beasts[i].y }
+    r.spray(at.x, at.y, 26, 320.0, r.beasts[i].traits.breed.colour())
+    r.puffs.push(Puff { x: at.x, y: at.y, r: r.beasts[i].r * 1.8, age: 0.0, colour: r.beasts[i].traits.breed.colour() })
+    if r.stains.len() < 40 { r.stains.push(at) }
+    let copy = r.beasts[i].copy
+    if r.beasts[i].traits.breed == Breed.Splitter && copy < 2 {
+        let block = r.beasts[i].block
+        let off = r.beasts[i].r * 0.6
+        for s in [-1.0f32, 1.0] {
+            let p = r.push_out(at.x + s * off, at.y, 12.0, true)
+            r.spawn_at(block, p, copy + 1, -0.12)
+            let n = r.beasts.len() - 1
+            r.beasts[n].vx = s * 230.0
+        }
+    }
+    if r.kit.burst && r.dice.roll() < 0.6 { let a = r.dice.between(0.0, 1.5); for k in 0..4u64 { r.plain_shot(at, a + k.to_f32() * 1.5708, r.hero.damage * 0.7, 0.45) } }
+    let worth = if r.beasts[i].made_by > 0 { 0u64 } else if r.beasts[i].crown { 4 } else if r.beasts[i].traits.breed == Breed.Brute { 2 } else if r.dice.roll() < (if copy > 0 { 0.15 } else { 0.5 }) { 1 } else { 0 }
+    r.drop(at.x, at.y, worth)
+    POP
+}
+
+pub fn Run.creatures(mut r: Run, dt_all: f32) -> u32 {
+    let cues: u32 = 0
+    let me = Point { x: r.me.x, y: r.me.y }
+    for i in 0..r.beasts.len() {
+        let was = r.beasts[i].age
+        let dt = dt_all * if r.beasts[i].cold > 0.0 { 0.6 } else { 1.0 }
+        r.beasts[i].age += dt_all
+        r.beasts[i].flash = chase(r.beasts[i].flash, 0.0, 13.0, dt_all)
+        r.beasts[i].stung -= dt_all
+        r.beasts[i].cold -= dt_all
+        r.beasts[i].fright -= dt_all
+        if r.beasts[i].age < 0.0 { continue }
+        if was < 0.0 && r.beasts[i].copy == 0 { r.spray(r.beasts[i].x, r.beasts[i].y, 14, 170.0, r.beasts[i].traits.breed.colour()); cues |= LAND }
+        if r.beasts[i].burning > 0.0 && r.beasts[i].hp > 0.0 {
+            // Four small bites a second.
+            let old = (r.beasts[i].burning * 4.0).to_u64()
+            r.beasts[i].burning -= dt_all
+            if (std.f32.max(r.beasts[i].burning, 0.0) * 4.0).to_u64() != old { let (x, y) = (r.beasts[i].x, r.beasts[i].y); let _ = r.hit(i, 0.55 * std.f32.max(r.kit.burn, 1.0) * r.hero.damage / 3.5, x, y - 6.0, false) }
+        }
+        if r.beasts[i].frozen > 0.0 { r.beasts[i].frozen -= dt_all; continue }
+        if r.beasts[i].hp > 0.0 { cues |= r.behave(i, dt, me) }
+    }
+    // They don't stand in each other.
+    for i in 0..r.beasts.len() {
+        for k in i + 1..r.beasts.len() {
+            let dx = r.beasts[k].x - r.beasts[i].x
+            let dy = r.beasts[k].y - r.beasts[i].y
+            let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 0.5)
+            let deep = (r.beasts[i].r + r.beasts[k].r) * 0.9 - d
+            if deep <= 0.0 { continue }
+            let push = std.f32.min(deep, 40.0) * 5.0 * dt_all / d
+            r.beasts[i].x -= dx * push
+            r.beasts[i].y -= dy * push
+            r.beasts[k].x += dx * push
+            r.beasts[k].y += dy * push
+        }
+    }
+    // Ducks that circle you hurt what they touch.
+    for k in 0..r.kit.orbit {
+        let p = r.friend(k)
+        for i in 0..r.beasts.len() {
+            if r.beasts[i].stung > 0.0 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
+            if std.f32.abs(r.beasts[i].x - p.x) < r.beasts[i].r + 6.0 && std.f32.abs(r.beasts[i].y - p.y) < r.beasts[i].r + 6.0 {
+                r.beasts[i].stung = 0.4
+                cues |= r.hit(i, r.hero.damage * 0.7, p.x, p.y, false)
+            }
+        }
+    }
+    r.beasts.retain { b => b.hp > 0.0 }
+    cues
+}
+
+/// Goes in a direction, as fast as `speed`, and round what is in the way. Returns whether something was.
+fn Run.walk(mut r: Run, i: u64, gx: f32, gy: f32, speed: f32, dt: f32) -> bool {
+    let x = r.beasts[i].x
+    let y = r.beasts[i].y
+    let (ux, uy) = (gx, gy)
+    if r.beasts[i].stuck > 0.0 {
+        // Along the wall for a while.
+        r.beasts[i].stuck -= dt
+        ux = -gy * r.beasts[i].side
+        uy = gx * r.beasts[i].side
+    }
+    r.beasts[i].vx = chase(r.beasts[i].vx, ux * speed * STRIDE, 5.0, dt)
+    r.beasts[i].vy = chase(r.beasts[i].vy, uy * speed * STRIDE, 5.0, dt)
+    let wx = x + r.beasts[i].vx * dt
+    let wy = y + r.beasts[i].vy * dt
+    let p = r.push_out(wx, wy, r.beasts[i].hips(), r.beasts[i].traits.breed != Breed.Ghost)
+    r.beasts[i].x = p.x
+    r.beasts[i].y = p.y
+    let bump = std.f32.abs(p.x - wx) + std.f32.abs(p.y - wy) > 0.3 * speed * dt && speed > 1.0
+    if bump && std.f32.abs(p.x - x) + std.f32.abs(p.y - y) < speed * dt * 0.5 && r.beasts[i].stuck <= 0.0 {
+        r.beasts[i].stuck = r.dice.between(0.35, 0.8)
+        r.beasts[i].side = -r.beasts[i].side
+    }
+    bump
+}
+
+/// Whether nothing is between two points.
+pub fn Run.clear(r: Run, a: Point, b: Point) -> bool {
+    for k in 1..14u64 { let t = k.to_f32() / 14.0; if r.blocked(mix(a.x, b.x, t), mix(a.y, b.y, t)) { return false } }
+    true
+}
+
+fn Run.behave(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
+    let cues: u32 = 0
+    let q = r.beasts[i].traits
+    let x = r.beasts[i].x
+    let y = r.beasts[i].y
+    let size = r.beasts[i].r
+    let dx = me.x - x
+    let dy = me.y - y
+    let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
+    let block = r.beasts[i].block
+    let aimed = std.f32.atan2(dy, dx)
+    let act = r.beasts[i].act
+    r.beasts[i].load -= dt
+    let due = r.beasts[i].load <= 0.0
+    let ux = dx / d
+    let uy = dy / d
+    let light = std.f32.clamp(118.0 - size * 1.4, 56.0, 92.0)
+    let wob = 0.4 * std.f32.sin(r.beasts[i].age * 3.0 + block.to_f32())
+    // Those that shoot stay away and go round you.
+    let want: f32 = if d > 290.0 { 1.0 } else if d < 170.0 { -0.75 } else { 0.0 }
+    let ox = ux * want - uy * r.beasts[i].side * 0.7
+    let oy = uy * want + ux * r.beasts[i].side * 0.7
+
+    match q.breed {
+        .Grunt => { let _ = r.walk(i, ux - uy * wob, uy + ux * wob, light * 1.1, dt) }
+        .Splitter => {
+            // In hops.
+            let hop = std.f32.sin(r.beasts[i].age * 5.0)
+            let _ = r.walk(i, ux - uy * wob, uy + ux * wob, light * (0.75 + 0.75 * hop), dt)
+        }
+        .Spiker => match act {
+            .Warn => {
+                let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
+                if due {
+                    let n = q.ways()
+                    for k in 0..n { r.fire(x, y, aimed + k.to_f32() * 6.2831853 / n.to_f32(), 128.0, r.glyph(i), block) }
+                    if r.beasts[i].crown { for k in 0..n { r.fire(x, y, aimed + (k.to_f32() + 0.5) * 6.2831853 / n.to_f32(), 92.0, r.glyph(i), block) } }
+                    r.beasts[i].act = .Rest
+                    r.beasts[i].load = r.dice.between(1.8, 2.7)
+                    cues |= SPIT
+                }
+            }
+            _ => { let _ = r.walk(i, ox, oy, light * 0.72, dt); if due { r.beasts[i].act = .Warn; r.beasts[i].load = 0.5; r.turn_round(i) } }
+        }
+        .Roller => match act {
+            .Rest => {
+                let _ = r.walk(i, ox, oy, light * 0.5, dt)
+                if due { r.beasts[i].act = .Warn; r.beasts[i].load = 0.65; r.beasts[i].face = aimed + r.dice.between(-0.25, 0.25) }
+            }
+            .Warn => { let _ = r.walk(i, -ux, -uy, 18.0, dt); if due { r.beasts[i].act = .Go; r.beasts[i].load = 2.6 + std.f32.min(q.loops.to_f32(), 4.0) * 0.3; cues |= WHOOSH } }
+            .Go => {
+                let (s, c) = std.f32.sin_cos(r.beasts[i].face)
+                let v: f32 = 260.0
+                let wx = x + c * v * dt
+                let wy = y + s * v * dt
+                let p = r.push_out(wx, wy, r.beasts[i].hips(), true)
+                // Off the wall, the way a ball would.
+                if std.f32.abs(p.x - wx) + std.f32.abs(p.y - wy) > 0.2 {
+                    let nx = p.x - wx
+                    let ny = p.y - wy
+                    let n = std.f32.max(std.f32.sqrt(nx * nx + ny * ny), 0.01)
+                    let dot = (c * nx + s * ny) / n
+                    if dot < 0.0 { r.beasts[i].face = std.f32.atan2(s - 2.0 * dot * ny / n, c - 2.0 * dot * nx / n) }
+                    let away = std.f32.atan2(ny, nx)
+                    if r.beasts[i].drip <= 0.0 { for k in [-0.5f32, 0.0, 0.5] { r.fire(p.x, p.y, away + k, 112.0, r.glyph(i), block) }; r.beasts[i].drip = 0.35; cues |= TINK | SPIT }
+                    r.spray(p.x, p.y, 6, 140.0, q.breed.colour())
+                }
+                r.beasts[i].drip -= dt
+                r.beasts[i].x = p.x
+                r.beasts[i].y = p.y
+                r.beasts[i].vx = c * v
+                r.beasts[i].vy = s * v
+                if due { r.beasts[i].act = .Dizzy; r.beasts[i].load = 1.5 }
+            }
+            .Dizzy => { let _ = r.walk(i, 0.0, 0.0, 0.0, dt); if due { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(0.5, 1.3) } }
+        }
+        .Blinker => match act {
+            .Go => {
+                // Gone. A ring shows where it comes back.
+                r.beasts[i].gone = std.f32.min(r.beasts[i].gone + dt * 9.0, 1.0)
+                if due {
+                    let to = r.beasts[i].to
+                    r.beasts[i].x = to.x
+                    r.beasts[i].y = to.y
+                    r.beasts[i].vx = 0.0
+                    r.beasts[i].vy = 0.0
+                    r.beasts[i].act = .Warn
+                    r.beasts[i].load = 0.3
+                    r.spray(to.x, to.y, 18, 200.0, q.breed.colour())
+                }
+            }
+            .Warn => {
+                r.beasts[i].gone = chase(r.beasts[i].gone, 0.0, 16.0, dt)
+                if due {
+                    let n: u64 = if r.beasts[i].crown { 5 } else { 3 }
+                    for k in 0..n { r.fire(x, y, aimed + (k.to_f32() - (n - 1).to_f32() * 0.5) * 0.28, 150.0, r.glyph(i), block) }
+                    r.beasts[i].act = .Rest
+                    r.beasts[i].load = r.dice.between(1.7, 2.7)
+                    cues |= SPIT
+                }
+            }
+            _ => {
+                r.beasts[i].gone = chase(r.beasts[i].gone, 0.0, 16.0, dt)
+                let _ = r.walk(i, ox, oy, light * 0.8, dt)
+                if due {
+                    let to = Point { x, y }
+                    for _ in 0..12u64 {
+                        let (s, c) = std.f32.sin_cos(r.dice.between(0.0, 6.28))
+                        let far = r.dice.between(150.0, 250.0)
+                        to = r.push_out(me.x + c * far, me.y + s * far, size + 4.0, true)
+                        if (to.x - me.x) * (to.x - me.x) + (to.y - me.y) * (to.y - me.y) > 130.0 * 130.0 { break }
+                    }
+                    r.beasts[i].to = to
+                    r.beasts[i].act = .Go
+                    r.beasts[i].load = 0.8
+                    cues |= WARP
+                }
+            }
+        }
+        .Warden => {
+            // Turns after you, but slowly. That is your chance.
+            let off = turn_to(r.beasts[i].face, aimed)
+            let most = (if r.beasts[i].crown { 1.7 } else { 1.25 }) * dt
+            if act != Act.Dizzy { r.beasts[i].face += std.f32.clamp(off, -most, most) }
+            let speed = if act == Act.Dizzy || act == Act.Warn { 0.0 } else if r.beasts[i].shield > 0 { light * 0.62 } else { light * 1.15 }
+            let _ = r.walk(i, ux - uy * wob, uy + ux * wob, speed, dt)
+            if due {
+                match act {
+                    .Warn => {
+                        r.lob(x, y, r.beasts[i].face, 118.0, r.glyph(i), block, true)
+                        r.beasts[i].act = .Rest
+                        r.beasts[i].load = r.dice.between(2.2, 3.2)
+                        cues |= SPIT
+                    }
+                    .Rest => { r.beasts[i].act = .Warn; r.beasts[i].load = 0.45 }
+                    _ => { r.beasts[i].act = .Rest; r.beasts[i].load = 1.6 }
+                }
+            }
+        }
+        .Ghost => {
+            // Rest: there. Go: fading, and nothing can touch it.
+            let _ = r.walk(i, ux - uy * wob, uy + ux * wob, if act == Act.Go { 84.0 } else { 52.0 }, dt)
+            r.beasts[i].gone = chase(r.beasts[i].gone, if act == Act.Go { 0.75 } else { 0.0 }, 7.0, dt)
+            if due { r.beasts[i].act = if act == Act.Go { .Rest } else { .Go }; r.beasts[i].load = if act == Act.Go { 2.3 } else { 1.2 } }
+        }
+        .Listener => {
+            // Stands still and looks away for as long as you look at it. You can't see it through a desk.
+            let off = turn_to(std.f32.atan2(r.me.aim.y, r.me.aim.x), aimed + 3.14159)
+            let watched = std.f32.abs(off) < LOOK && r.clear(Point { x, y }, me)
+            if watched { r.beasts[i].act = .Rest; r.beasts[i].vx = 0.0; r.beasts[i].vy = 0.0; r.beasts[i].load = 0.18 }
+            else if due || act == Act.Go { r.beasts[i].act = .Go; let _ = r.walk(i, ux - uy * wob * 0.5, uy + ux * wob * 0.5, if r.beasts[i].crown { 150.0 } else { 124.0 }, dt) }
+        }
+        .Sniper => match act {
+            .Rest => { let _ = r.walk(i, ox, oy, light * 0.7, dt); r.beasts[i].face = aimed; if due && r.clear(Point { x, y }, me) { r.beasts[i].act = .Warn; r.beasts[i].load = 0.95; cues |= WARN } }
+            .Warn => {
+                let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
+                // It follows you until just before it fires.
+                if r.beasts[i].load > 0.3 { r.beasts[i].face += turn_to(r.beasts[i].face, aimed) * (1.0 - std.f32.exp(-7.0 * dt)) }
+                if due { r.beasts[i].act = .Go; r.beasts[i].load = 0.0; r.beasts[i].drip = std.num.clamp(std.num.max(q.args, 3) - 2, 1, 4).to_f32() }
+            }
+            _ => {
+                if due {
+                    r.fire(x, y, r.beasts[i].face, 390.0, r.glyph(i), block)
+                    r.beasts[i].drip -= 1.0
+                    r.beasts[i].load = 0.11
+                    cues |= LASER
+                    if r.beasts[i].drip <= 0.0 { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(1.6, 2.6) }
+                }
+            }
+        }
+        .Brute => match act {
+            .Rest => { let _ = r.walk(i, ux, uy, 40.0, dt); if due && d < 440.0 && r.clear(Point { x, y }, me) { r.beasts[i].act = .Warn; r.beasts[i].load = 0.7; cues |= WARN } }
+            .Warn => { let _ = r.walk(i, -ux, -uy, 22.0, dt); if r.beasts[i].load > 0.2 { r.beasts[i].face = aimed }; if due { r.beasts[i].act = .Go; r.beasts[i].load = 1.3; cues |= WHOOSH } }
+            .Go => {
+                let (s, c) = std.f32.sin_cos(r.beasts[i].face)
+                let wx = x + c * 410.0 * dt
+                let wy = y + s * 410.0 * dt
+                let p = r.push_out(wx, wy, r.beasts[i].hips(), true)
+                r.beasts[i].x = p.x
+                r.beasts[i].y = p.y
+                r.spray(x - c * size, y - s * size + 8.0, 1, 80.0, PALE)
+                if std.f32.abs(p.x - wx) + std.f32.abs(p.y - wy) > 2.0 {
+                    r.shake = std.f32.max(r.shake, 0.8)
+                    r.spray(p.x + c * size, p.y + s * size, 24, 260.0, GOLD)
+                    let n: u64 = if r.beasts[i].crown { 10 } else { 6 }
+                    for k in 0..n { r.fire(p.x, p.y, r.beasts[i].face + 3.14159 + (k.to_f32() - (n - 1).to_f32() * 0.5) * 0.3, 120.0, r.glyph(i), block) }
+                    r.beasts[i].act = .Dizzy
+                    r.beasts[i].load = 1.4
+                    cues |= SLAM
+                } else if due { r.beasts[i].act = .Rest; r.beasts[i].load = 1.2 }
+            }
+            .Dizzy => { let _ = r.walk(i, 0.0, 0.0, 0.0, dt); if due { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(1.0, 1.8) } }
+        }
+        _ => { cues |= r.oddly(i, dt, me) }
+    }
+    // It may have changed places with you.
+    let harmless = r.beasts[i].gone > 0.35 || r.beasts[i].hp <= 0.0 || r.me.x != me.x && q.breed == Breed.Switcher
+    if !harmless && d < size * 0.7 + (if r.kit.small { 0.0 } else { 4.0 }) { cues |= r.harm(block, x, y) }
+    cues
+}
+
+/// Now and then the other way round you.
+fn Run.turn_round(mut r: Run, i: u64) { if r.dice.roll() < 0.4 { r.beasts[i].side = -r.beasts[i].side } }
+
+/// A letter of its own to shoot with.
+fn Run.glyph(mut r: Run, i: u64) -> u8 {
+    let n = r.beasts[i].cells.len()
+    if n == 0 { return '*' }
+    let k = r.dice.pick(n)
+    r.beasts[i].cells[k].ch
+}
+
+/// Every kind has its colour, so that you know what is coming before it comes.
+pub fn Breed.colour(b: Breed) -> u32 {
+    match b {
+        .Grunt => AMBER, .Spiker => FLAME, .Roller => LEMON, .Blinker => LILAC, .Warden => AQUA, .Splitter => MINT, .Ghost => FOG, .Sniper => ROSE, .Brute => ORCHID, .Listener => PINK
+        .Logger => BLUE, .Timer => CRIMSON, .Thrower => PEACH, .Builder => COBALT, .Nested => TEAL, .Switcher => SNOW, .Helper => CREAM, .Copycat => STEEL, .Getter => GRAPE, .Regex => MATRIX
+    }
+}
+
+/// The monster you look at.
+pub fn Run.target(r: Run) -> Option<u64> {
+    let best: f32 = 1.0e9
+    let at: Option<u64> = .None
+    for i in 0..r.beasts.len() {
+        if r.beasts[i].age < 0.0 || r.beasts[i].gone > 0.5 { continue }
+        let dx = r.beasts[i].x - r.me.x
+        let dy = r.beasts[i].y - r.me.y
+        let along = dx * r.me.aim.x + dy * r.me.aim.y
+        let side = std.f32.abs(dx * r.me.aim.y - dy * r.me.aim.x)
+        if along < 0.0 || side > r.beasts[i].r + along * 0.12 { continue }
+        if along < best { best = along; at = .Some(i) }
+    }
+    at
+}

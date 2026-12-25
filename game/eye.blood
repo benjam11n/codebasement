@@ -1,0 +1,151 @@
+/// The watcher: an eye behind plates of code. It floats, vanishes, and draws beams across the room.
+namespace codebasement
+
+pub const PLATES: u64 = 8
+/// How many shots a plate takes.
+pub const PLATE: f32 = 5.0
+const CORE: f32 = 42.0
+
+/// Where the middle of a plate points.
+pub fn Boss.plate(b: Boss, i: u64) -> f32 { b.spin + i.to_f32() * 6.2831853 / PLATES.to_f32() }
+
+/// How many beams it has.
+pub fn Boss.beams(b: Boss) -> u64 { if b.angry { 4 } else { 3 } }
+
+/// Whether its beams are on, or only show where they will be.
+pub fn Boss.burning(b: Boss) -> bool { b.deed == Deed.Beams && b.t > 0.9 }
+
+fn Boss.touch_eye(mut b: Boss, x: f32, y: f32, size: f32) -> Option<bool> {
+    let dx = x - b.x
+    let dy = y - b.y
+    let d = std.f32.sqrt(dx * dx + dy * dy)
+    if d < CORE + size { return .Some(true) }
+    if std.f32.abs(d - b.reach) > 9.0 + size { return .None }
+    let a = std.f32.atan2(dy, dx) - b.spin
+    let part = 6.2831853 / PLATES.to_f32()
+    let u = a / part
+    let i = std.f32.round(u)
+    if std.f32.abs(u - i) > 0.40 { return .None }
+    let n = PLATES.to_f32()
+    let k = (i - std.f32.floor(i / n) * n).to_u64() % PLATES
+    if b.plates[k] <= 0.0 { return .None }
+    b.plates[k] -= 1.0
+    .Some(false)
+}
+
+fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let rage = b.rage()
+    let (hw, hh) = r.half()
+    let dx = r.me.x - b.x
+    let dy = r.me.y - b.y
+    let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
+    let aimed = std.f32.atan2(dy, dx)
+    let next = b.deed
+    let speed: f32 = 0.0
+    let turn = mix(0.55, 0.95, rage)
+    let reach: f32 = 78.0 + 4.0 * std.f32.sin(b.clock * 2.0)
+    match b.deed {
+        .Walk => {
+            speed = mix(58.0, 94.0, rage)
+            b.drip -= dt
+            if b.drip <= 0.0 && b.t > 0.5 {
+                b.drip = mix(1.0, 0.7, rage)
+                for k in 0..3u64 { r.fire(b.x, b.y, aimed + (k.to_f32() - 1.0) * 0.24, 152.0, "?.:"[k..k + 1].byte(0), b.block) }
+                cues |= SPIT
+            }
+            if b.t > b.wait + 1.1 {
+                let can: Vec<Deed> = [Deed.Burst, Deed.Beams, Deed.Blades, Deed.Fade]
+                if r.beasts.len() < 2 && b.angry { can.push(Deed.Call) }
+                next = r.choose(mut b, can)
+                if next == Deed.Beams || next == Deed.Blades { cues |= WARN }
+            }
+        }
+        .Burst => {
+            // Rings of shots, each with a gap somewhere else.
+            let n: u64 = 18
+            let waves: f32 = if b.angry { 4.0 } else { 3.0 }
+            if b.t > 0.45 + b.drip * 0.55 && b.drip < waves {
+                let gap = r.dice.pick(n)
+                for i in 0..n { if (i + n - gap) % n < 4 { continue }; r.fire(b.x, b.y, i.to_f32() * 6.2831853 / n.to_f32(), 112.0, "if"[i % 2..i % 2 + 1].byte(0), b.block) }
+                b.drip += 1.0
+                cues |= SPIT
+            }
+            if b.t > 0.7 + waves * 0.55 { next = .Walk }
+        }
+        .Beams => {
+            // Thin lines first. Then they burn, and turn.
+            let way: f32 = if b.side == 0 { 1.0 } else { -1.0 }
+            if b.t > 0.9 {
+                b.turn += way * mix(0.55, 0.75, rage) * dt
+                if b.drip == 0.0 { b.drip = 1.0; cues |= LASER; r.shake = 0.5 }
+                let n = b.beams()
+                for i in 0..n {
+                    let (s, c) = std.f32.sin_cos(b.turn + i.to_f32() * 6.2831853 / n.to_f32())
+                    let along = dx * c + dy * s
+                    let off = std.f32.abs(dx * s - dy * c)
+                    if along > 30.0 && off < 9.0 { cues |= r.harm(b.block, r.me.x - s * 20.0, r.me.y + c * 20.0) }
+                }
+            } else if b.drip == 0.0 && b.t < 0.1 { b.turn = aimed + 0.55 }
+            if b.t > 3.6 { next = .Walk }
+        }
+        .Blades => {
+            // The plates swing out and back.
+            let u = std.f32.clamp((b.t - 0.5) / 2.2, 0.0, 1.0)
+            reach = if b.t < 0.5 { 62.0 } else { 78.0 + 122.0 * std.f32.sin(u * 3.14159) }
+            turn = if b.t < 0.5 { 0.3 } else { 2.5 }
+            if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= WHOOSH }
+            if b.t > 2.8 { next = .Walk }
+        }
+        .Fade => {
+            b.gone = if b.t < 0.35 { b.t / 0.35 } else if b.t < 0.95 { 1.0 } else { 1.0 - (b.t - 0.95) / 0.3 }
+            if b.t > 0.35 && b.drip == 0.0 {
+                b.drip = 1.0
+                b.x = std.f32.clamp(MID_X * 2.0 - r.me.x, MID_X - hw + 100.0, MID_X + hw - 100.0)
+                b.y = std.f32.clamp(MID_Y * 2.0 - r.me.y, MID_Y - hh + 80.0, MID_Y + hh - 80.0)
+                cues |= WARP
+            }
+            if b.t > 1.25 { b.gone = 0.0; next = .Burst }
+        }
+        .Call => { if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= r.help(b.block) }; if b.t > 0.9 { next = .Walk } }
+        .Dying => {
+            r.shake = std.f32.max(r.shake, 0.35 + b.t * 0.6)
+            b.flash = std.f32.max(b.flash, b.t * 0.7)
+            reach = 78.0 + b.t * 90.0
+            turn = 5.0
+            r.spray(b.x, b.y, 3, 300.0, GOLD)
+        }
+        _ => { next = .Walk }
+    }
+    r.next(mut b, next)
+    b.gone = if b.deed == Deed.Fade { b.gone } else { 0.0 }
+    // Round you at some distance, not straight at you.
+    let want: f32 = if d > 290.0 { 1.0 } else if d < 190.0 { -0.8 } else { 0.0 }
+    let m: f32 = if b.side == 0 { 0.8 } else { -0.8 }
+    b.x += (dx / d * want - dy / d * m) * speed * dt
+    b.y += (dy / d * want + dx / d * m) * speed * dt + 8.0 * std.f32.cos(b.clock * 1.7) * dt
+    let bx = std.f32.clamp(b.x, MID_X - hw + 96.0, MID_X + hw - 96.0)
+    let by = std.f32.clamp(b.y, MID_Y - hh + 74.0, MID_Y + hh - 74.0)
+    if bx != b.x || by != b.y { b.side = if d > 200.0 { b.side } else { 1 - b.side } }
+    b.x = bx
+    b.y = by
+    b.spin += turn * dt
+    b.reach = chase(b.reach, reach, 9.0, dt)
+    // Plates grow back, all at once, when the last one is long gone.
+    let whole: u64 = 0
+    for p in b.plates { if p > 0.0 { whole += 1 } }
+    if whole < 3 { b.grow += dt } else { b.grow = 0.0 }
+    if b.grow > 8.0 && b.deed != Deed.Dying { b.grow = 0.0; for p in mut b.plates { p = PLATE }; r.tell("It caught the error"); cues |= CAST }
+    if b.deed != Deed.Dying && b.gone < 0.4 {
+        if d < CORE + 4.0 { cues |= r.harm(b.block, b.x, b.y) }
+        if std.f32.abs(d - b.reach) < 11.0 {
+            for i in 0..PLATES {
+                if b.plates[i] <= 0.0 { continue }
+                let off = aimed - b.plate(i)
+                off -= std.f32.round(off / 6.2831853) * 6.2831853
+                if std.f32.abs(off) < 0.32 { cues |= r.harm(b.block, b.x, b.y); break }
+            }
+        }
+    }
+    cues
+}

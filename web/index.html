@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Your code, but it fights back. A small roguelike whose floors are your folders, rooms are your files, and monsters are your functions.">
+<meta name="theme-color" content="#0a0809">
+<title>CODEBASEMENT</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%230b0912' d='M0 0h16v16H0z'/%3E%3Cpath fill='%23ffd678' d='M2 3h3v3H2z'/%3E%3Cpath fill='%23ff9a5c' d='M6 7h3v3H6z'/%3E%3Cpath fill='%23ff6046' d='M10 11h3v3h-3z'/%3E%3C/svg%3E">
+<style>
+html, body { margin: 0; height: 100%; background: #0a0809; overflow: hidden; font: 15px ui-monospace, Menlo, Consolas, monospace; color: #fff6ee }
+body { display: grid; place-items: center }
+#view { display: block; touch-action: none; outline: none; cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='25' height='25' shape-rendering='crispEdges'%3E%3Cpath d='M11 1h3v7h-3zM11 17h3v7h-3zM1 11h7v3H1zM17 11h7v3h-7z' fill='%23fff' stroke='%23120c1c'/%3E%3Cpath d='M12 12h1v1h-1z' fill='%23ff6046'/%3E%3C/svg%3E") 12 12, crosshair }
+dialog { background: #171211; color: #fff6ee; border: 4px solid #dc1f3a; outline: 4px solid #0a0809; padding: 26px 28px; width: min(480px, 84vw); box-shadow: 0 18px 60px #000c }
+dialog::backdrop { background: #0a0809d0 }
+h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; color: #ffd678 }
+p { margin: 0 0 16px; line-height: 1.5; color: #d6bfa9 }
+input[type=text] { box-sizing: border-box; width: 100%; font: inherit; color: #171211; background: #fff6ee; border: 3px solid #a08572; padding: 11px 12px; margin-bottom: 14px }
+input:focus-visible, button:focus-visible { outline: 2px solid #ff4a5f; outline-offset: 1px }
+button { font: inherit; color: #fff6ee; background: #2b201d; border: 3px solid #6b4632; padding: 9px 16px; cursor: pointer; margin-right: 8px }
+button:hover { border-color: #a08572 }
+button.main { background: #dc1f3a; border-color: #dc1f3a; color: #0a0809; font-weight: 700 }
+#toast { position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); background: #171211; border: 3px solid #dc1f3a; padding: 10px 16px; max-width: 80vw; text-align: center; opacity: 0; transition: opacity .2s; pointer-events: none }
+#toast.on { opacity: 1 }
+#drop { position: fixed; inset: 14px; display: grid; place-items: center; border: 4px dashed #ffd678; background: #0a0809cc; color: #ffd678; font-size: 22px; pointer-events: none }
+#drop[hidden] { display: none }
+</style>
+</head>
+<body>
+<!-- Who may use what is in this page:
+
+%LICENSES%-->
+<canvas id="view" tabindex="0" aria-label="CODEBASEMENT, a game. W A S D to run, the mouse or the arrow keys to shoot, space to dash, E for your command, tab for the map, escape to pause."></canvas>
+<input id="folder" type="file" webkitdirectory hidden>
+<div id="drop" hidden>let go: down it falls</div>
+<div id="toast" role="status"></div>
+<dialog id="github" aria-labelledby="gt">
+<form method="dialog">
+<h2 id="gt">Open a GitHub project</h2>
+<p>Paste the link of any public project, or of a folder in one. Your browser fetches the files from GitHub; nothing goes anywhere else.</p>
+<input type="text" id="repo" placeholder="https://github.com/owner/name" aria-label="link of the project" autocomplete="off" spellcheck="false">
+<button class="main" value="go">Go down</button><button value="no" formnovalidate>Cancel</button>
+</form>
+</dialog>
+<script>
+%SCRIPT%</script>
+</body>
+</html>

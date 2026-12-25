@@ -1,0 +1,318 @@
+/// Tests for what is around the runs: menus, what is remembered, sounds, and that every screen can be drawn.
+namespace codebasement
+
+const YARD: str = "\x01src/main.ts\nimport { add } from './add'\nimport zod from 'zod'\nexport function main(a, b) {\n  if (a) {\n    return add(a, b)\n  }\n  if (b) {\n    return 1\n  }\n  return 2\n}\nexport function other(x) {\n  let y = x\n  return y\n}\n\x01src/add.ts\nexport function add(a, b) {\n  let c = a\n  return c + b\n}\nexport async function wait(a) {\n  await a\n  return a\n}\n"
+
+priv fn yard() -> App { let a = App.new(5); a.load(std.bytes.of_str(YARD).view_of(), "yard"); a }
+priv fn tap(mut a: App, key: u32) -> u32 { let c = a.step(0.016, Input { held: key, mx: 0.0, my: 0.0 }); let _ = a.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 }); c }
+
+test "what is saved can be read back" {
+    let s = Save.new()
+    s.music = 3
+    s.kills = 61
+    s.hero = 1
+    assert s.record(Entry { won: true, seconds: 300, hero: '@', level: 1, project: "a|b", by: "main" })
+    assert !s.record(Entry { won: true, seconds: 400, hero: '@', level: 1, project: "a|b", by: "main" })
+    let t = Save.read(s.write())
+    assert t.music == 3 && t.kills == 61 && t.hero == 1 && t.wins == 2 && t.log.len() == 2
+    assert (t.fastest("a/b") ?? 0) == 300
+    assert t.write() == s.write()
+}
+
+test "a save that makes no sense is no reason to fall over" {
+    let s = Save.read("music 99\nhero 3\n\n   \nlog 1|2\nbest x\nkills lots\n")
+    assert s.music == 10 && s.hero == 0 && s.kills == 0 && s.log.is_empty()
+}
+
+test "whatever has happened to a save, the game starts, and what it writes it can read" {
+    let s = Save.new()
+    s.kills = 61
+    s.met = 1048575
+    let _ = s.record(Entry { won: true, seconds: 300, hero: '@', level: 1, project: "größe|\nlog", by: "Пользователь" })
+    let good = s.write()
+    let huge = "18446744073709551615"
+    let bad: Vec<str> = [
+        "kills $huge\nruns $huge\nwins $huge\nclean $huge\nmet $huge\nmusic $huge\nhero $huge\nlevel $huge\n", "best $huge|a\nbest |\nbest 1|a|b\nlog 1|$huge|$huge|$huge|a|b\nlog |||||\n"
+        "music -1\nkills 1e9\nmet 99999999999999999999999\n", " \n  \nmusic\nmusic \n|\n",
+    ]
+    // The same with letters missing or in the wrong place, as if it was not written to the end.
+    let dice = Dice.new(11)
+    for _ in 0..300u64 {
+        let text = good.clone()
+        for _ in 0..3u64 { let at = text.floor_char_boundary(dice.pick(text.len())); let to = text.floor_char_boundary(std.num.min(at + dice.pick(12), text.len())); text = "${text[0..at]}${["", "|", "\n", "9", " "][dice.pick(5)]}${text[to..text.len()]}" }
+        bad.push(text)
+    }
+    let page = Painter.new(480, 270)
+    let out: Vec<u32> = Vec.filled(129600, 0u32)
+    for text in bad {
+        let once = Save.read(text)
+        assert once.music <= 10 && once.effects <= 10 && once.level <= 2 && once.open(once.hero) && once.known() <= BREEDS.len()
+        assert Save.read(once.write()).write() == once.write()
+        let a = yard()
+        a.restore(text)
+        a.told = true
+        for s in [Screen.Log, Screen.Guide, Screen.Plan] { a.screen = s; page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+        // Another run still has to fit in.
+        a.descend()
+        a.run.kills = 5
+        a.run.flawless = true
+        a.run.stage = .Won
+        a.run.t = 20.0
+        let _ = a.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 })
+        assert a.tally.is_some()
+    }
+}
+
+test "the menus lead where they say" {
+    let a = yard()
+    // Whoever opens a project wants to see it.
+    assert a.screen == Screen.Plan && !a.run.empty
+    let _ = tap(mut a, BACK)
+    assert a.screen == Screen.Title
+    let _ = tap(mut a, RIGHT)
+    let _ = tap(mut a, RIGHT)
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Samples && a.rows()[0].label == a.run.name
+    let _ = tap(mut a, ENTER)
+    // It is already here; any other one has to come from the page.
+    assert a.screen == Screen.Plan && a.asks.is_empty()
+    a.offer("another", "")
+    a.go(.Samples)
+    let _ = tap(mut a, DOWN)
+    let _ = tap(mut a, ENTER)
+    assert a.asks.len() == 1 && a.asks[0] == ASK_LOAD | 256
+    a.go(.Plan)
+    let _ = tap(mut a, ENTER)
+    // The first time there is a story. Whoever is in a hurry jumps, but not with the same key press.
+    assert a.screen == Screen.Tale
+    a.t = 1.0
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Play && a.run.stage == Stage.Descend
+    let _ = tap(mut a, BACK)
+    assert a.screen == Screen.Pause
+    let _ = tap(mut a, DOWN)
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Guide
+    let _ = tap(mut a, BACK)
+    assert a.screen == Screen.Pause
+    let _ = tap(mut a, BACK)
+    assert a.screen == Screen.Play
+}
+
+test "a run is only given up when that is said twice" {
+    let a = yard()
+    a.told = true
+    a.descend()
+    a.go(.Pause)
+    for _ in 0..4u64 { let _ = tap(mut a, DOWN) }
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Pause && a.rows()[4].label == "Really?"
+    // Going elsewhere takes it back.
+    let _ = tap(mut a, UP)
+    let _ = tap(mut a, DOWN)
+    assert a.rows()[4].label == "Give up"
+    let _ = tap(mut a, ENTER)
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Plan && a.save.log.is_empty()
+}
+
+test "the story ends by itself, and is told once" {
+    let a = yard()
+    a.descend()
+    assert a.screen == Screen.Tale
+    for _ in 0..600u64 { let _ = a.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 }) }
+    assert a.screen == Screen.Play
+    a.descend()
+    assert a.screen == Screen.Play
+}
+
+test "long names break where a word starts" {
+    let a = halves("convertToExcalidrawElements", 20)
+    assert a.len() == 2 && a[0] == "convertToExcalidraw" && a[1] == "Elements"
+    assert halves("short", 20).len() == 1
+    // A letter can have several bytes. None of them may be cut in two.
+    for name in ["Пользовательский_интерфейс.ts", "ユーザーインターフェース.ts", "größenänderungsübersicht.ts"] { for n in 3..name.len() + 2 { assert halves(name, n).len() <= 2 } }
+    assert trail_of("packages/excalidraw/components", 26) == "excalidraw/components"
+    assert trail_of("components", 26) == "components"
+}
+
+test "keys and mouse can reach everything" {
+    let a = yard()
+    a.go(.Title)
+    let first = a.at
+    let seen: Vec<u64> = [first]
+    for k in [UP, UP, DOWN, DOWN, DOWN, RIGHT, RIGHT, RIGHT, LEFT, LEFT, LEFT] { let _ = tap(mut a, k); if !seen.contains(a.at) { seen.push(a.at) } }
+    assert seen.len() == a.rows().len()
+    // The mouse, in the world's own size.
+    let _ = a.step(0.016, Input { held: 0, mx: 300.0, my: 636.0 })
+    let _ = a.step(0.016, Input { held: FIRE, mx: 300.0, my: 636.0 })
+    assert a.asks.len() == 1 && a.asks[0] == ASK_FOLDER
+    // A click beside everything does nothing.
+    let b = yard()
+    b.go(.Title)
+    let _ = b.step(0.016, Input { held: FIRE, mx: 30.0, my: 200.0 })
+    assert b.asks.is_empty() && b.screen == Screen.Title
+}
+
+test "every project can be reached, however many there are" {
+    let a = yard()
+    for i in 0..11u64 { a.offer("project $i", "") }
+    a.go(.Title)
+    let seen: Vec<u64> = []
+    let _ = a.press(.Samples, 0)
+    assert a.rows()[a.at].label == "yard"
+    for _ in 0..3u64 {
+        for q in a.rows() { if q.item == Item.Card { seen.push(q.n) } }
+        let _ = a.press(.Turn, 0)
+        assert a.rows()[a.at].item == Item.Turn
+    }
+    assert seen.len() == 12 && a.leaf == 0
+    for i in 0..12u64 { assert seen[i] == i }
+}
+
+test "the page knows whether there is a run to lose, and which song fits" {
+    let a = yard()
+    a.told = true
+    assert !a.waiting() && a.tune() == 0
+    a.descend()
+    let song = a.tune()
+    assert song != 0
+    let _ = tap(mut a, BACK)
+    assert a.waiting() && a.tune() == song
+    a.go(.Settings)
+    assert a.waiting() && a.tune() == song
+    let _ = tap(mut a, BACK)
+    assert a.screen == Screen.Pause
+    a.go(.Plan)
+    assert !a.waiting() && a.tune() == 0
+}
+
+test "a new project doesn't show the room of the old one" {
+    let a = yard()
+    let moves = a.run.moves
+    a.load(std.bytes.of_str(YARD).view_of(), "another")
+    assert a.run.moves > moves
+}
+
+test "a click on the bar says how loud" {
+    let a = yard()
+    a.go(.Settings)
+    for (x, loud) in [(295i32, 1u64), (345, 6), (388, 10), (120, 0)] {
+        let _ = a.step(0.016, Input { held: FIRE, mx: x.to_f32() * 3.0, my: 222.0 })
+        let _ = a.step(0.016, Input { held: 0, mx: x.to_f32() * 3.0, my: 222.0 })
+        assert a.save.music == loud
+    }
+}
+
+test "a monster introduces itself once" {
+    let a = yard()
+    a.told = true
+    a.descend()
+    a.run.stage = .Play
+    a.run.fresh = 1.0
+    a.taught = true
+    a.run.spawn_at(0, Point { x: 300.0, y: 300.0 }, 0, 0.0)
+    let _ = a.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 })
+    assert a.save.met != 0 && a.run.said.contains(":")
+    let met = a.save.met
+    a.run.said = ""
+    a.hello = 0.0
+    let _ = a.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 })
+    assert a.save.met == met && a.run.said.len() == 0
+    assert Save.read(a.save.write()).met == met
+}
+
+test "the plan says which floors come next" {
+    let a = yard()
+    let first = a.ahead[0].boss
+    let n = a.ahead.len()
+    a.descend()
+    assert a.run.floor.boss == first && a.run.floors.len() == n
+}
+
+test "two floors never look like the same one" {
+    let a = yard()
+    let form = a.ahead[0].form
+    a.ahead = []
+    for n in ["src/utils", "src/utils", "src/core", "test/core"] { a.ahead.push(Story { name: n.clone(), boss: 0, form, rooms: 3, breeds: [] }) }
+    assert a.label_of(0) == "utils 1" && a.label_of(1) == "utils 2"
+    assert a.label_of(2) == "src/core" && a.label_of(3) == "test/core"
+}
+
+test "somebody who is locked can't go down" {
+    let a = yard()
+    a.go(.Plan)
+    a.hero = 3
+    assert tap(mut a, ENTER) & DENY != 0 && a.screen == Screen.Plan
+    a.save.wins = 1
+    let _ = tap(mut a, ENTER)
+    assert a.screen == Screen.Play && a.run.hero.ch == '#'
+}
+
+test "every screen can be drawn, at any size" {
+    let a = yard()
+    let c = Painter.new(500, 290)
+    let out: Vec<u32> = Vec.filled(145000, 0u32)
+    for s in [Screen.Title, Screen.Samples, Screen.Plan, Screen.Keys, Screen.Guide, Screen.Log, Screen.Settings, Screen.Pause, Screen.Tale, Screen.Play] {
+        a.screen = s
+        a.t = 3.0
+        c.draw(mut a, mut out.items.slice_mut(0, 145000))
+        assert out[0] == NIGHT && out[72250] != 0
+    }
+    a.descend()
+    for q in [Stage.Descend, Stage.Play, Stage.Dead, Stage.Won] { for t in [0.1f32, 1.0, 3.0, 6.0, 9.0] { a.run.stage = q; a.run.t = t; a.big_map = true; c.draw(mut a, mut out.items.slice_mut(0, 145000)) } }
+}
+
+test "what a run has earned stays on the screen" {
+    let a = yard()
+    a.told = true
+    a.descend()
+    a.tally = .Some(Tally { record: true, heroes: [1, 3] })
+    a.run.stage = .Won
+    a.run.t = 20.0
+    let c = Painter.new(480, 270)
+    let first: Vec<u32> = Vec.filled(129600, 0u32)
+    let later: Vec<u32> = Vec.filled(129600, 0u32)
+    a.clock = 10.0
+    c.draw(mut a, mut first.items.slice_mut(0, 129600))
+    // At any moment of the next two seconds, in lines 205 to 235.
+    for k in 1..20u64 {
+        a.clock = 10.0 + k.to_f32() * 0.1
+        c.draw(mut a, mut later.items.slice_mut(0, 129600))
+        for i in 98400..113280u64 { assert first[i] == later[i] }
+    }
+}
+
+test "a whole run is drawn without a slip" {
+    let a = yard()
+    a.told = true
+    let c = Painter.new(480, 270)
+    let out: Vec<u32> = Vec.filled(129600, 0u32)
+    a.descend()
+    a.run.bot.on = true
+    let i: u64 = 0
+    while i < 9000 && !(a.run.stage is .Dead | .Won) {
+        let _ = a.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 })
+        if i % 40 == 0 { c.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+        i += 1
+    }
+    assert a.run.stage is .Dead | .Won
+}
+
+test "sounds are loud enough and not too loud" {
+    for i in 0..30u32 {
+        let most: f32 = 0.0
+        for x in sound(i) { most = std.f32.max(most, std.f32.abs(x)) }
+        assert most > 0.08 && most <= 1.0
+    }
+    assert sound(30).is_empty()
+}
+
+test "a round of music has no seam" {
+    for k in 0..4u32 {
+        let out: Vec<f32> = Vec.filled(round_of(k), 0.0f32)
+        let n = out.len()
+        for b in 0..BARS { compose(k, 0, b, mut out.items.slice_mut(0, n)) }
+        assert std.f32.abs(out[0] - out[n - 1]) < 0.05
+    }
+}

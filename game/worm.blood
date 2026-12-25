@@ -1,0 +1,160 @@
+/// The loop: a long line of code that crawls round the room and gets shorter the more it is hurt.
+namespace codebasement
+
+pub const LINKS: u64 = 24
+/// How far apart its parts are, in steps of its trail.
+const SPACE: u64 = 6
+
+/// Where a part of it is. 0 is the head.
+pub fn Boss.link(b: Boss, i: u64) -> Point {
+    let n = b.trail.len()
+    let back = i * SPACE + 1
+    if n == 0 { return Point { x: b.x, y: b.y } }
+    b.trail[if back > n { 0 } else { n - back }]
+}
+
+/// How many parts are left.
+pub fn Boss.links(b: Boss) -> u64 { 6 + ((LINKS - 6).to_f32() * std.f32.max(b.hp / b.full, 0.0)).to_u64() }
+
+/// How thick it is there.
+pub fn thick(i: u64) -> f32 { if i == 0 { 33.0 } else { 24.0 - i.to_f32() * 0.42 } }
+
+fn Boss.touch_worm(b: Boss, x: f32, y: f32, size: f32) -> Option<bool> {
+    for i in 0..b.links() {
+        let p = b.link(i)
+        let reach = thick(i) + size
+        if (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) < reach * reach { return .Some(true) }
+    }
+    .None
+}
+
+/// Turns its head towards an angle, at most so far.
+fn Boss.steer(mut b: Boss, to: f32, most: f32) {
+    b.heading += std.f32.clamp(turn_to(b.heading, to), -most, most)
+}
+
+fn Run.run_worm(mut r: Run, mut b: Boss, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let rage = b.rage()
+    let (hw, hh) = r.half()
+    let dx = r.me.x - b.x
+    let dy = r.me.y - b.y
+    let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
+    let aimed = std.f32.atan2(dy, dx)
+    let next = b.deed
+    let speed: f32 = 0.0
+    let before = b.links()
+    match b.deed {
+        .Walk => {
+            speed = mix(172.0, 226.0, rage)
+            b.steer(aimed + 0.9 * std.f32.sin(b.clock * 2.1), mix(1.9, 2.4, rage) * dt)
+            b.drip -= dt
+            if b.drip <= 0.0 && b.t > 0.6 {
+                // Its sides spit, every few parts one.
+                b.drip = mix(1.25, 0.8, rage)
+                let i: u64 = 2
+                while i < b.links() {
+                    let p = b.link(i)
+                    let q = b.link(i - 1)
+                    let a = std.f32.atan2(q.y - p.y, q.x - p.x)
+                    for m in [1.5708f32, -1.5708] { r.fire(p.x, p.y, a + m, 96.0, "while"[i % 5..i % 5 + 1].byte(0), b.block) }
+                    i += 5
+                }
+                cues |= SPIT
+            }
+            if b.t > b.wait + 1.6 {
+                let can: Vec<Deed> = [Deed.Rush, Deed.Coil, Deed.Spit]
+                if r.beasts.len() < 2 && b.angry { can.push(Deed.Call) }
+                next = r.choose(mut b, can)
+                if next == Deed.Rush { cues |= WARN }
+            }
+        }
+        .Rush => {
+            // It stops, looks at you, and goes. Not further than the wall.
+            if b.t < 0.62 { b.steer(aimed, 7.0 * dt); b.mark = Point { x: r.me.x, y: r.me.y }; b.x += std.f32.sin(b.clock * 60.0) * 0.8 }
+            else {
+                speed = 670.0
+                if b.drip == 0.0 { b.drip = 1.0; cues |= WHOOSH }
+                let hit = std.f32.abs(b.x - MID_X) > hw - 30.0 || std.f32.abs(b.y - MID_Y) > hh - 30.0
+                if hit && b.t > 0.75 {
+                    r.shake = 1.0
+                    r.spray(b.x, b.y, 34, 330.0, EMBER)
+                    let n: u64 = if b.angry { 11 } else { 8 }
+                    let back = std.f32.atan2(MID_Y - b.y, MID_X - b.x)
+                    for i in 0..n { r.fire(b.x, b.y, back + (i.to_f32() - (n - 1).to_f32() * 0.5) * 0.24, 138.0, '}', b.block) }
+                    b.heading = back
+                    cues |= SLAM
+                    b.drip += 1.0
+                    // The second time round when it is angry.
+                    if b.angry && b.side == 0 { b.side = 1; b.t = 0.2; b.drip = 0.0 } else { next = .Walk }
+                }
+                if b.t > 2.4 { next = .Walk }
+            }
+        }
+        .Coil => {
+            // Round and round you, and what it spits goes inwards. The way out is through, with a dash.
+            speed = mix(400.0, 460.0, rage)
+            let far = d - 118.0
+            b.steer(aimed + 1.5708 - std.f32.clamp(far * 0.02, -0.9, 1.2), 8.0 * dt)
+            b.drip -= dt
+            if b.t > 0.9 && b.drip <= 0.0 {
+                b.drip = 0.42
+                for i in 0..4u64 { let p = b.link((i * 5 + (b.t * 7.0).to_u64()) % b.links()); r.fire(p.x, p.y, std.f32.atan2(r.me.y - p.y, r.me.x - p.x), 92.0, 'o', b.block) }
+                cues |= SPIT
+            }
+            if b.t > 3.0 { next = .Walk }
+        }
+        .Spit => {
+            speed = 40.0
+            b.steer(aimed, 2.4 * dt)
+            b.drip -= dt
+            if b.t > 0.5 && b.drip <= 0.0 {
+                b.drip = 0.085
+                let (s, c) = std.f32.sin_cos(b.heading)
+                r.fire(b.x + c * 24.0, b.y + s * 24.0, b.heading + 0.42 * std.f32.sin(b.t * 6.0), 172.0, "for(;;)"[(b.t * 12.0).to_u64() % 7..(b.t * 12.0).to_u64() % 7 + 1].byte(0), b.block)
+                cues |= SPIT
+            }
+            if b.t > mix(1.9, 2.5, rage) { next = .Walk }
+        }
+        .Call => { speed = 30.0; if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= r.help(b.block) }; if b.t > 0.9 { next = .Walk } }
+        .Dying => {
+            r.shake = std.f32.max(r.shake, 0.35 + b.t * 0.6)
+            b.flash = std.f32.max(b.flash, b.t * 0.7)
+            // From the tail to the head.
+            let i = LINKS - 1 - std.num.min((b.t / 1.3 * LINKS.to_f32()).to_u64(), LINKS - 1)
+            let p = b.link(i)
+            r.spray(p.x, p.y, 6, 260.0, GOLD)
+        }
+        _ => { next = .Walk }
+    }
+    r.next(mut b, next)
+    let (s, c) = std.f32.sin_cos(b.heading)
+    b.x += c * speed * dt
+    b.y += s * speed * dt
+    let nx = std.f32.clamp(b.x, MID_X - hw + 24.0, MID_X + hw - 24.0)
+    let ny = std.f32.clamp(b.y, MID_Y - hh + 24.0, MID_Y + hh - 24.0)
+    // Along a wall, not against it.
+    if (nx != b.x || ny != b.y) && b.deed != Deed.Rush { b.steer(std.f32.atan2(MID_Y - b.y, MID_X - b.x), 5.0 * dt) }
+    b.x = nx
+    b.y = ny
+    // The trail has a point every three pixels.
+    for _ in 0..8u64 {
+        let p = b.trail[b.trail.len() - 1]
+        let ex = b.x - p.x
+        let ey = b.y - p.y
+        let e = std.f32.sqrt(ex * ex + ey * ey)
+        if e < 3.0 { break }
+        b.trail.push(Point { x: p.x + ex / e * 3.0, y: p.y + ey / e * 3.0 })
+    }
+    if b.trail.len() > 700 { let some: Vec<Point> = []; for i in b.trail.len() - 200..b.trail.len() { some.push(b.trail[i]) }; b.trail = move some }
+    if b.deed != Deed.Dying {
+        for i in 0..b.links() {
+            let p = b.link(i)
+            let reach = thick(i) * 0.62 + 4.0
+            if (p.x - r.me.x) * (p.x - r.me.x) + (p.y - r.me.y) * (p.y - r.me.y) < reach * reach { cues |= r.harm(b.block, p.x, p.y); break }
+        }
+    }
+    // Parts it has lost.
+    for i in b.links()..before { let p = b.link(i); r.spray(p.x, p.y, 20, 240.0, GOLD) }
+    cues
+}

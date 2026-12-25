@@ -1,0 +1,133 @@
+/// Tests that everything that can be read can be read: no line runs out of the picture or into the next one.
+namespace codebasement
+
+/// How many letters fit next to each other, large and small.
+const LARGE: u64 = 43
+const SMALL: u64 = 78
+
+test "what can be chosen is in the picture, and nothing lies on anything else" {
+    let a = App.new(5)
+    a.load(std.bytes.of_str(town()).view_of(), "town")
+    for i in 0..13u64 { a.offer("a project with a rather long name $i", "and a long note, too") }
+    for s in [Screen.Title, Screen.Samples, Screen.Plan, Screen.Keys, Screen.Guide, Screen.Log, Screen.Settings, Screen.Pause] {
+        a.screen = s
+        for leaf in 0..a.leaves() {
+            a.leaf = leaf
+            let rows = a.rows()
+            assert rows.len() > 0
+            for i in 0..rows.len() {
+                let q = rows[i]
+                assert q.x >= 8 && q.y >= 8 && q.x + q.w <= SW - 8 && q.y + q.h <= SH - 4
+                for k in i + 1..rows.len() {
+                    let o = rows[k]
+                    assert q.x + q.w <= o.x || o.x + o.w <= q.x || q.y + q.h <= o.y || o.y + o.h <= q.y
+                }
+            }
+        }
+        a.leaf = 0
+    }
+}
+
+test "whatever is explained fits on its line" {
+    for e in PLAIN { assert e.says().len() > 0 && e.says().len() <= LARGE }
+    for k in ALWAYS { assert k.0.len() <= 30 }
+    for t in TOOLS { assert t.name().len() <= LARGE / 2 && t.says().len() <= 46 }
+    for b in BREEDS {
+        // The list has the name on the left and the reason on the right.
+        assert 114 + span(b.name()) + 8 < 420 - b.cause().len().to_i32() * 6
+        assert b.habit().len() <= 50 && "${b.name()}: ${b.habit()}".len() <= LARGE
+    }
+    for h in HEROES { for l in wrap(h.says(), 19) { assert l.len() <= 19 }; assert wrap(h.says(), 19).len() <= 3 }
+}
+
+test "floors have names that fit, with folders and without" {
+    let flat = ""
+    for i in 0..24u64 { flat.push("\x01f$i.ts\nexport function f_$i(a) {\n  if (a) return f_${i + 1}(a)\n  return a\n}\n") }
+    for source in [zoo(), town(), flat] {
+        for seed in 1..12u64 {
+            let a = App.new(seed)
+            a.load(std.bytes.of_str(source).view_of(), "x")
+            assert !a.ahead.is_empty()
+            for i in 0..a.ahead.len() {
+                assert a.label_of(i).len() > 0 && a.label_of(i).len() <= 18
+                for k in i + 1..a.ahead.len() { assert a.label_of(i) != a.label_of(k) }
+            }
+        }
+    }
+}
+
+test "what is said during a run fits" {
+    for source in [zoo(), town()] {
+        for seed in 1..5u64 {
+            let r = Run.new(std.bytes.of_str(source).view_of(), "x", seed)
+            r.begin(seed, HEROES[seed % 4], .Junior)
+            r.bot.on = true
+            let said: u64 = 0
+            for _ in 0..9000u64 {
+                let _ = r.step(1.0 / 60.0, Input { held: 0, mx: 0.0, my: 0.0 })
+                if r.saying > 3.3 { said += 1; assert r.said.len() > 0 && r.said.len() <= SMALL; for l in wrap(r.said, 46) { assert l.len() <= 46 } }
+            }
+            assert said > 3
+        }
+    }
+}
+
+test "nothing flickers, on any screen" {
+    let a = App.new(7)
+    a.load(std.bytes.of_str(town()).view_of(), "town")
+    a.told = true
+    a.descend()
+    a.tally = .Some(Tally { record: true, heroes: [1, 2, 3] })
+    let page = Painter.new(480, 270)
+    let was: Vec<u32> = Vec.filled(129600, 0u32)
+    let now: Vec<u32> = Vec.filled(129600, 0u32)
+    for (s, end) in [(Screen.Title, Stage.Play), (Screen.Samples, Stage.Play), (Screen.Plan, Stage.Play), (Screen.Keys, Stage.Play), (Screen.Guide, Stage.Play), (Screen.Log, Stage.Play), (Screen.Settings, Stage.Play), (Screen.Pause, Stage.Play), (Screen.Play, Stage.Dead), (Screen.Play, Stage.Won)] {
+        a.screen = s
+        a.run.stage = end
+        let turns: Vec<u64> = Vec.filled(129600, 0u64)
+        for k in 0..61u64 {
+            // Everything has arrived where it belongs.
+            a.t = 20.0 + k.to_f32() / 30.0
+            a.clock = a.t
+            a.run.t = a.t
+            page.draw(mut a, mut now.items.slice_mut(0, 129600))
+            if k > 0 { for i in 0..129600u64 { if now[i] != was[i] { turns[i] += 1 } } }
+            std.mem.swap(mut was, mut now)
+        }
+        let n: u64 = 0
+        for t in turns { if t > 6 { n += 1 } }
+        // An eye or a leg may be quick. A line of text is a thousand pixels and more.
+        assert n < 400
+    }
+}
+
+test "names in any language can be shown everywhere" {
+    let page = Painter.new(480, 270)
+    let out: Vec<u32> = Vec.filled(129600, 0u32)
+    // A letter of two, three or four bytes can lie across any place where a name is cut.
+    for letter in ["ß", "語", "👾"] {
+        for shift in ["", "a", "ab", "abc"] {
+            let long = "$shift${letter.repeat(24)}"
+            let source = ""
+            for k in 0..9u64 { source.push("\x01$long${k % 3}/$long$k.ts\n// $long is dark and nobody answers\nexport function f$long$k(a) {\n  if (a) return f$long${(k + 1) % 9}('$long')\n  throw a\n}\n") }
+            let a = App.new(3)
+            a.load(std.bytes.of_str(source).view_of(), long)
+            assert !a.run.empty
+            a.told = true
+            for s in [Screen.Title, Screen.Samples, Screen.Plan] { a.screen = s; a.t = 9.0; page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+            a.descend()
+            for k in 0..a.run.floor.chambers.len() { a.run.floor.chambers[k].seen = true }
+            a.run.tell(long)
+            for q in [Stage.Descend, Stage.Versus, Stage.Play, Stage.Dead, Stage.Won] {
+                for map in [false, true] { a.run.stage = q; a.run.t = 9.0; a.big_map = map; page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+            }
+            // Every room, with what is written on its walls and doors.
+            a.run.stage = .Play
+            a.big_map = false
+            for k in 0..a.run.floor.chambers.len() { let _ = a.run.enter(k, 0); page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+            let _ = a.save.record(Entry { won: true, seconds: 9, hero: '@', level: 1, project: long.clone(), by: long.clone() })
+            a.screen = .Log
+            page.draw(mut a, mut out.items.slice_mut(0, 129600))
+        }
+    }
+}

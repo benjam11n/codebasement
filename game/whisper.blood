@@ -1,0 +1,53 @@
+/// Comments of the project that sound odd when there is nobody around. They are written on the walls.
+namespace codebasement
+
+/// What makes a comment odd, the oddest first.
+const ODD: [str; 34] = [
+    "never", "nobody", "for some reason", "inexplicabl", "weird", "is gone", "are gone", "ghost", "behind", "should not", "shouldn't", "don't know", "not sure", "impossible", "someone", "no longer", "anymore"
+    "lost", "dead", "orphan", "stale", "forget", "still ", "nothing", "watch", "wait", "outside", "inside", "leave", "why", "wrong", "don't", "you can't", "we are "
+]
+const DULL: [str; 9] = ["http", "eslint", "@ts-", "TODO", "opyright", "icense", "@param", "=>", "/>"]
+
+/// What a line says if it is a comment and nothing else.
+priv fn remark(l: [u8]) -> str {
+    let at: u64 = 0
+    while at < l.len() && l[at] <= ' ' { at += 1 }
+    if at + 2 >= l.len() || !(l[at] == '#' || (l[at] == '/' && (l[at + 1] == '/' || l[at + 1] == '*'))) { return "" }
+    while at < l.len() && (l[at] == '/' || l[at] == '*' || l[at] == '#' || l[at] == '!' || l[at] <= ' ') { at += 1 }
+    let end = l.len()
+    while end > at && (l[end - 1] <= ' ' || l[end - 1] == '*' || l[end - 1] == '/') { end -= 1 }
+    for i in at..end { if l[i] < 32 || l[i] > 126 { return "" } }
+    std.text.from_utf8_slice(l[at..end]) ?? ""
+}
+
+/// An odd remark from a file, and the line it is on. `seed` decides between several, `skip` leaves out the best.
+pub fn Survey.whisper(s: Survey, file: u64, seed: u64, skip: u64) -> Option<(str, u64)> {
+    let below: u64 = 10000
+    let best = s.oddest(file, seed, mut below)
+    for _ in 0..skip { best = s.oddest(file, seed, mut below) }
+    best
+}
+
+/// The oddest one that is less odd than `below`.
+priv fn Survey.oddest(s: Survey, file: u64, seed: u64, mut below: u64) -> Option<(str, u64)> {
+    let best: Option<(str, u64)> = .None
+    let top: u64 = 0
+    let n = s.files[file].starts.len()
+    for i in 0..n {
+        let text = remark(s.files[file].line(i))
+        if text.len() < 13 || text.len() > 43 { continue }
+        let bytes = std.bytes.of_str(text)
+        let odd = ODD.len()
+        for k in 0..ODD.len() { if has(bytes.view_of(), ODD[k]) { odd = k; break } }
+        if odd == ODD.len() { continue }
+        let dull = false
+        for k in DULL { if has(bytes.view_of(), k) { dull = true } }
+        if dull { continue }
+        // One that is complete makes the most of it.
+        let alone = (i == 0 || remark(s.files[file].line(i - 1)).len() == 0) && (i + 1 >= n || remark(s.files[file].line(i + 1)).len() == 0)
+        let score = 100 - odd * 2 + (if alone { 60u64 } else { 0 }) + std.rand.splitmix_mix(seed * 31 + i) % 50
+        if score > top && score < below { top = score; best = .Some((text, i)) }
+    }
+    below = top
+    best
+}

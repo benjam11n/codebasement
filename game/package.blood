@@ -1,0 +1,8 @@
+/// A dungeon made of somebody's code. No clock, files or network: the page hands in the time, the input
+/// and the source text, and gets pictures, sounds and requests back.
+Package {
+    name: "codebasement"
+    version: "1.0.0"
+    caps: []
+    ffi: Ffi { symbols: ["app_*"] }
+}

@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "allowJs": true, "checkJs": true, "noEmit": true, "target": "esnext", "module": "none", "lib": ["esnext", "dom", "dom.iterable"], "types": [], "strict": false },
+  "files": ["projects.js", "page.js"]
+}

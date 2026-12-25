@@ -1,0 +1,701 @@
+/// Turns a run into a picture of 480 by 270. One of its pixels shows 3 by 3 of the world.
+namespace codebasement
+
+pub struct Painter {
+    out: Size
+    size: Size
+    /// Every room as it looks when empty, with all that has fallen on its floor.
+    backs: Vec<Vec<u32>>
+    sheet: Vec<u32>
+    old: Vec<u32>
+    page: Vec<u32>
+    light: Light
+    moves: u64
+    clock: f32
+    /// Something on the floor is telling you what it is.
+    talks: bool
+    pad: bool
+}
+
+pub fn Painter.new(w: u64, h: u64) -> Painter {
+    let n = (SW * SH).to_u64()
+    Painter {
+        out: Size { w: w.to_i32(), h: h.to_i32() }, size: Size { w: SW, h: SH }, backs: [], sheet: Vec.filled(n, NIGHT), old: Vec.filled(n, NIGHT)
+        page: Vec.filled(n, NIGHT), light: Light.new(SW.to_u64(), SH.to_u64()), moves: 0, clock: 0.0, talks: false, pad: false
+    }
+}
+
+pub fn Painter.draw(mut c: Painter, mut a: App, mut out: [u32]) {
+    c.clock = a.clock
+    if a.run.empty || !(a.screen == Screen.Play || a.waiting()) { for p in mut c.page { p = NIGHT } } else {
+        c.room(mut a.run, a.save.shake, a.save.numbers)
+        if a.screen == Screen.Play { c.board(a) }
+    }
+    match a.screen {
+        .Play => {
+            match a.run.stage { .Versus => { c.versus(a.run) }, .Descend => { c.intro(a.run) }, .Dead | .Won => { c.ending(a) }, .Play => { if a.big_map { c.chart(a) } } }
+        }
+        .Tale => { c.tale(a) }
+        .Title => { c.title(a) }
+        .Samples => { c.samples(a) }
+        .Plan => { c.plan(a) }
+        .Keys => { c.lesson(a) }
+        .Guide => { c.guide(a) }
+        .Log => { c.history(a) }
+        .Settings => { c.settings(a) }
+        .Pause => { c.pause(a) }
+    }
+    c.deliver(mut out)
+}
+
+/// The room with everything in it.
+priv fn Painter.room(mut c: Painter, mut r: Run, shakes: bool, numbers: bool) {
+    let rooms = r.floor.chambers.len()
+    if c.moves != r.moves {
+        c.moves = r.moves
+        std.mem.swap(mut c.sheet, mut c.old)
+        // Another floor.
+        if r.slid == 9 { c.backs = [] }
+    }
+    while c.backs.len() < rooms { c.backs.push([]) }
+    if c.pad != r.pad { c.pad = r.pad; if r.depth == 0 { c.backs[0] = [] } }
+    if c.backs[r.room].is_empty() { c.backs[r.room] = room_picture(r, r.room) }
+    c.settle(mut r)
+    for i in 0..c.sheet.len() { c.sheet[i] = c.backs[r.room][i] }
+    c.light.dark()
+    c.doors(r)
+    c.gloom(r)
+    c.lamps(r)
+    c.ground(r)
+    c.actors(r)
+    c.air(r)
+    c.light.shine(mut c.sheet.items.slice_mut(0, c.sheet.len()), c.size)
+    c.names(r)
+    if numbers { c.pips(r) }
+    c.compose(r, shakes)
+}
+
+/// Puts the picture in the middle of what the page shows.
+@overflow(wrap)
+priv fn Painter.deliver(c: Painter, mut out: [u32]) {
+    let ox = (c.out.w - SW) / 2
+    let oy = (c.out.h - SH) / 2
+    for y in 0..c.out.h {
+        for x in 0..c.out.w {
+            let u = x - ox
+            let v = y - oy
+            out[(y * c.out.w + x).to_u64()] = if u < 0 || v < 0 || u >= SW || v >= SH { NIGHT } else { c.page[(v * SW + u).to_u64()] }
+        }
+    }
+}
+
+/// The room, moved about if the ground shakes, or on its way in from the side.
+@overflow(wrap)
+priv fn Painter.compose(mut c: Painter, r: Run, shakes: bool) {
+    if r.fresh < 0.30 && r.moves > 0 && r.stage != Stage.Descend {
+        let u = r.fresh / 0.30
+        let e = u * u * (3.0 - 2.0 * u)
+        if r.slid > 3 { for i in 0..c.page.len() { c.page[i] = blend(INK, c.sheet[i], 0.4 + 0.6 * e) }; return }
+        let dx = (WAY[r.slid].0.to_f32() * e * SW.to_f32()).to_i32()
+        let dy = (WAY[r.slid].1.to_f32() * e * SH.to_f32()).to_i32()
+        for y in 0..SH {
+            for x in 0..SW {
+                let a = x + dx
+                let b = y + dy
+                c.page[(y * SW + x).to_u64()] = if a >= 0 && b >= 0 && a < SW && b < SH { c.old[(b * SW + a).to_u64()] } else { c.sheet[(((b + SH) % SH) * SW + (a + SW) % SW).to_u64()] }
+            }
+        }
+        return
+    }
+    let s = if shakes { r.shake * r.shake * 2.6 } else { 0.0 }
+    let ox = std.f32.round(std.f32.sin(r.clock * 71.0) * s).to_i32()
+    let oy = std.f32.round(std.f32.sin(r.clock * 93.0 + 1.0) * s).to_i32()
+    for y in 0..SH {
+        let from = std.num.clamp(y + oy, 0, SH - 1) * SW
+        for x in 0..SW { c.page[(y * SW + x).to_u64()] = c.sheet[(from + std.num.clamp(x + ox, 0, SW - 1)).to_u64()] }
+    }
+    if r.flash > 0.02 { for p in mut c.page { p = blend(p, CREAM, r.flash * 0.5) } }
+    // Red at the edges when you are hurt, and a pulse of it when you are nearly dead.
+    let red = std.f32.clamp((r.me.safe - 0.75) * 1.6, 0.0, 0.7) * (if r.me.dash > 0.0 || r.stage != Stage.Play { 0.0 } else { 1.0 })
+    if r.me.hearts == 1 && r.stage == Stage.Play { red = std.f32.max(red, 0.30 + 0.14 * std.f32.sin(r.clock * 6.0)) }
+    if red > 0.02 { c.rim(ROSE, red) }
+    // The room goes cold while they sleep, and hot when you use force.
+    if r.still > 0.0 { c.rim(AQUA, std.f32.min(r.still, 0.5)) } else if r.force > 0.0 { c.rim(AMBER, std.f32.min(r.force, 0.5)) }
+}
+
+/// Colours the edges of the picture.
+@overflow(wrap)
+priv fn Painter.rim(mut c: Painter, colour: u32, k: f32) {
+    for y in 0..SH { for x in 0..SW {
+        let far = std.num.min(std.num.min(x, SW - 1 - x), std.num.min(y, SH - 1 - y))
+        if far < 34 { let i = (y * SW + x).to_u64(); c.page[i] = blend(c.page[i], colour, k * (1.0 - far.to_f32() / 34.0)) }
+    } }
+}
+
+/// Whether a piece of code still can be read as a letter when it lies about, or is only a crumb.
+priv fn legible(f: Fleck) -> bool { f.lot() == 0 }
+priv fn Fleck.lot(f: Fleck) -> u64 { (f.x * 3.0 + f.vx * 7.0 + 9000.0).to_u64() % 4 }
+
+/// What has come to rest becomes part of the floor.
+priv fn Painter.settle(mut c: Painter, mut r: Run) {
+    let floor = r.theme(r.room).floor
+    for f in r.flecks {
+        // A part of it is dust, or nobody could see the floor after a boss.
+        if !f.rest || f.lot() == 3 || (r.role() == Role.Boss && (f.y * 5.0).to_u64() % 5 > 0) { continue }
+        let own = blend(paint_of(f.hue), floor, 0.72)
+        if legible(f) { letter(mut c.backs[r.room], c.size, pix(f.x) - 2, pix(f.y) - 4, f.ch, own) } else { fill(mut c.backs[r.room], c.size, pix(f.x), pix(f.y), 2, 1, own, 1.0) }
+    }
+    r.flecks.retain { f => !f.rest }
+    let (hw, hh) = r.half()
+    for q in r.stains {
+        // On the floor, not on the walls.
+        let p = Point { x: std.f32.clamp(q.x, MID_X - hw + 66.0, MID_X + hw - 66.0), y: std.f32.clamp(q.y, MID_Y - hh + 45.0, MID_Y + hh - 45.0) }
+        stain(mut c.backs[r.room], c.size, pix(p.x), pix(p.y), 7 + (p.x * 3.0).to_i32() % 7, p.y.to_i32())
+    }
+    r.stains = []
+}
+
+/// It gets darker away from you, and brighter where you look.
+@overflow(wrap)
+priv fn Painter.gloom(mut c: Painter, r: Run) {
+    let hx = r.me.x / GRAIN
+    let hy = r.me.y / GRAIN - 3.0
+    let (hw, hh) = r.half()
+    let x0 = (MID_X - hw) / GRAIN
+    let x1 = (MID_X + hw) / GRAIN
+    let y0 = (MID_Y - hh) / GRAIN
+    let y1 = (MID_Y + hh) / GRAIN
+    // Somebody who listens makes you look twice.
+    let ears = false
+    for b in r.beasts { if b.traits.breed == Breed.Listener && b.age > 0.0 { ears = true } }
+    let beam: f32 = if r.stage != Stage.Play { 0.0 } else if ears { 0.20 } else { 0.07 }
+    // How far one can see to either side: desks are in the way.
+    let sight: [f32; 41] = [0.0; 41]
+    if beam > 0.0 {
+        for i in 0..41u64 {
+            let k = (i.to_f32() - 20.0) * 0.02475
+            let far: f32 = 0.0
+            while far < 150.0 {
+                far += 2.0
+                if r.blocked(r.me.x + (r.me.aim.x - r.me.aim.y * k) * far * GRAIN, r.me.y + (r.me.aim.y + r.me.aim.x * k) * far * GRAIN) { far += 9.0; break }
+            }
+            sight[i] = far
+        }
+    }
+    for y in 0..SH {
+        let v = y.to_f32()
+        for x in 0..SW {
+            let u = x.to_f32()
+            let dx = u - hx
+            let dy = v - hy
+            let q = dx * dx + dy * dy
+            let i = (y * SW + x).to_u64()
+            if q > 5600.0 { c.sheet[i] = blend(c.sheet[i], INK, std.f32.min((q - 5600.0) / 110000.0, 0.5)) }
+            if beam > 0.0 && q < 22500.0 && u >= x0 && u < x1 && v >= y0 && v < y1 {
+                let along = dx * r.me.aim.x + dy * r.me.aim.y
+                let across = dy * r.me.aim.x - dx * r.me.aim.y
+                if along > 3.0 && std.f32.abs(across) < along * 0.495 && along < sight[std.num.min((across / along * 40.4 + 20.5).to_u64(), 40)] { c.sheet[i] = blend(c.sheet[i], CREAM, beam) }
+            }
+        }
+    }
+}
+
+/// A light on either side. It flickers a little.
+priv fn Painter.lamps(mut c: Painter, r: Run) {
+    let (hw, hh) = r.half()
+    for i in 0..2u64 {
+        let m: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let x = pix(MID_X + (hw + 30.0) * m)
+        let y = pix(MID_Y - hh) + 8
+        let k = (r.clock * 7.0 + i.to_f32() * 1.3).to_i32() % 3
+        flame(mut c.sheet, c.size, x, y, k, AMBER)
+        c.light.pool(x.to_f32(), y.to_f32(), 64.0, AMBER, 0.10 + 0.015 * k.to_f32())
+    }
+}
+
+pub fn flame(mut out: [u32], s: Size, x: i32, y: i32, k: i32, c: u32) {
+    fill(mut out, s, x - 2, y + 3, 4, 7, INK, 1.0)
+    fill(mut out, s, x - 1, y + 3, 2, 5, WOOD, 1.0)
+    fill(mut out, s, x - 2, y - 1, 4, 4, c, 1.0)
+    fill(mut out, s, x - 1 + (if k == 1 { 1 } else { 0 }), y - 3 - (if k == 2 { 1 } else { 0 }), 2, 5, CREAM, 1.0)
+}
+
+priv fn Painter.doors(mut c: Painter, r: Run) {
+    let (hw, hh) = r.half()
+    for w in 0..4u64 {
+        let to = r.floor.chambers[r.room].ways[w]
+        if to == 0 { continue }
+        let left = r.floor.chambers[r.room].cracks[w]
+        let flat = WAY[w].0 == 0
+        let ex = pix(MID_X + WAY[w].0.to_f32() * hw)
+        let ey = pix(MID_Y + WAY[w].1.to_f32() * hh)
+        if left > 0 {
+            // Only a crack, for those who look.
+            for i in 0..(12 - left.to_i32()) { let z = (std.f32.sin(i.to_f32() * 2.4) * 1.8).to_i32(); if flat { fill(mut c.sheet, c.size, ex - 5 + i, ey + (if w == 0 { 2 } else { -2 }) + z, 1, 2, INK, 1.0) } else { fill(mut c.sheet, c.size, ex + (if w == 1 { -2 } else { 1 }) + z, ey - 5 + i, 2, 1, INK, 1.0) } }
+            continue
+        }
+        let role = r.floor.chambers[to - 1].role
+        let here = r.role()
+        let look = r.theme(if here is .Treasure | .Shop | .Secret | .Boss | .Legacy { r.room } else { to - 1 })
+        // The hole: `x, y, w, h`.
+        let x = match w { 0 | 2 => ex - 13, 1 => ex, _ => ex - 17 }
+        let y = match w { 0 => ey - 21, 2 => ey, _ => ey - 13 }
+        let a: i32 = if flat { 27 } else { 17 }
+        let b: i32 = match w { 0 => 21, 2 => 13, _ => 27 }
+        let frame = if role == Role.Boss || here == Role.Boss { CRIMSON } else { blend(look.brick, look.glow, 0.35) }
+        fill(mut c.sheet, c.size, x - 4, y - 4, a + 8, b + 8, INK, 1.0)
+        fill(mut c.sheet, c.size, x - 3, y - 3, a + 6, b + 6, frame, 1.0)
+        fill(mut c.sheet, c.size, x - 3, y - 3, a + 6, 1, blend(frame, SNOW, 0.3), 1.0)
+        fill(mut c.sheet, c.size, x - (if w == 1 { 4 } else { 0 }), y - (if w == 2 { 4 } else { 0 }), a + (if flat { 0 } else { 4 }), b + (if flat { 4 } else { 0 }), INK, 1.0)
+        let cx = x + a / 2
+        let cy = y + b / 2
+        if r.closed() {
+            for i in 0..5i32 { if flat { fill(mut c.sheet, c.size, x + 1 + i * 6, y, 2, b, DUST, 1.0) } else { fill(mut c.sheet, c.size, x, y + 1 + i * 6, a, 2, DUST, 1.0) } }
+            // Somebody is in there, and only looks when you don't.
+            let away = WAY[w].0.to_f32() * r.me.aim.x + WAY[w].1.to_f32() * r.me.aim.y < 0.3
+            if away && (r.clock * 0.16 + w.to_f32() * 0.27).to_u64() % 3 == 0 && r.stage == Stage.Play {
+                let shut = blinks(r.clock, w.to_f32())
+                for m in [-1i32, 1] { stare(mut c.sheet, c.size, cx + m * 4, cy, 3, pix(r.me.x), pix(r.me.y), shut) }
+            }
+            continue
+        }
+        // What is behind it.
+        if here == Role.Boss { continue }
+        match role {
+            .Boss => { stamp(mut c.sheet, c.size, cx - 3, cy - 3, SKULL, ROSE, 1, 1.0) }
+            .Treasure => { stamp(mut c.sheet, c.size, cx - 3, cy - 3, CRATE, SUN, 1, 1.0) }
+            .Legacy => { stamp(mut c.sheet, c.size, cx - 3, cy - 2, CROWN, PINK, 1, 1.0) }
+            .Shop => { tell(mut c.sheet, c.size, cx - 5, cy - 7, "$", SUN) }
+            _ => {}
+        }
+        c.light.pool(cx.to_f32(), cy.to_f32(), 26.0, look.glow, 0.10)
+    }
+}
+
+// What is in a room
+// -----------------
+
+/// A shadow under something, in places of the world.
+fn Painter.shadow(mut c: Painter, x: f32, y: f32, r: f32) { oval(mut c.sheet, c.size, pix(x).to_f32(), pix(y).to_f32(), r / GRAIN, std.f32.max(r / GRAIN * 0.34, 1.5), INK, 0.6) }
+
+priv fn Painter.ground(mut c: Painter, r: Run) {
+    let (hw, hh) = r.half()
+    for w in r.rings {
+        let n = 24 + (w.r * 0.6).to_u64()
+        for i in 0..n {
+            let (s, o) = std.f32.sin_cos(i.to_f32() * 6.2831853 / n.to_f32())
+            for t in 0..3u64 {
+                let q = w.r - t.to_f32() * 6.0
+                if q > 0.0 && std.f32.abs(w.x + o * q - MID_X) < hw && std.f32.abs(w.y + s * q - MID_Y) < hh { let k: i32 = if t == 0 { 3 } else { 2 }; fill(mut c.sheet, c.size, pix(w.x + o * q), pix(w.y + s * q), k, k, [SNOW, SUN, FLAME][t], 1.0) }
+            }
+        }
+    }
+    if r.hatch() is .Some(p) {
+        // Stairs down.
+        let x = pix(p.x)
+        let y = pix(p.y)
+        block(mut c.sheet, c.size, x - 11, y - 8, 23, 17, GREY)
+        for i in 0..4i32 { fill(mut c.sheet, c.size, x - 10 + i, y - 7 + i * 4, 21 - i * 2, 4, [CLAY, MUD, DUSK, INK][i.to_u64()], 1.0) }
+        if std.f32.fract(r.clock * 0.13) > 0.55 { for m in [-1i32, 1] { stare(mut c.sheet, c.size, x + m * 4, y + 5, 2, pix(r.me.x), pix(r.me.y), blinks(r.clock, 0.5)) } }
+        c.light.pool(x.to_f32(), y.to_f32(), 24.0, DUST, 0.2)
+    }
+    if r.role() == Role.Shop { c.keeper(r) }
+    // Ink that hurts has a red edge. Your fire is just fire.
+    for p in r.pools {
+        let k = std.f32.min(std.f32.min(p.life, 1.0) + 0.15, 1.0) * p.r / GRAIN
+        let x = pix(p.x)
+        let y = pix(p.y)
+        if p.mine {
+            for i in 0..4u64 { let u = std.f32.fract(r.clock * 2.1 + i.to_f32() * 0.29 + p.x); let w = std.num.max((5.0 * (1.0 - u) * std.f32.min(p.life, 1.0)).to_i32(), 1); fill(mut c.sheet, c.size, x + ((i.to_f32() - 1.5) * 3.0).to_i32() - w / 2, y - (u * 11.0).to_i32(), w, w, if i % 2 == 0 { SUN } else { FLAME }, 1.0) }
+            c.light.pool(x.to_f32(), y.to_f32(), 12.0, EMBER, 0.3)
+            continue
+        }
+        oval(mut c.sheet, c.size, x.to_f32(), y.to_f32(), k + 1.4, (k + 1.4) * 0.68, CRIMSON, 1.0)
+    }
+    for p in r.pools {
+        if p.mine { continue }
+        let k = std.f32.min(std.f32.min(p.life, 1.0) + 0.15, 1.0) * p.r / GRAIN
+        oval(mut c.sheet, c.size, pix(p.x).to_f32(), pix(p.y).to_f32(), k, k * 0.68, INK, 1.0)
+        if p.life > 0.6 { letter(mut c.sheet, c.size, pix(p.x) - 2, pix(p.y) - 4, p.ch, BLUE) }
+    }
+    // Where things are going to come down.
+    for q in r.tosses {
+        let u = q.t / q.full
+        hoop(mut c.sheet, c.size, q.bx / GRAIN, q.by / GRAIN, SPLASH / GRAIN, 0.8, ROSE, 0.55 + 0.45 * u)
+        oval(mut c.sheet, c.size, pix(q.bx).to_f32(), pix(q.by).to_f32(), 2.0 + 7.0 * u, (2.0 + 7.0 * u) * 0.6, INK, 0.7)
+    }
+    for g in r.gifts { c.gift(r, g) }
+    // Where something is about to appear: a dark spot, and then two eyes.
+    for b in r.beasts {
+        if b.age >= 0.0 || b.copy > 0 { continue }
+        let u = std.f32.clamp(1.0 + b.age, 0.0, 1.0)
+        oval(mut c.sheet, c.size, pix(b.x).to_f32(), pix(b.y).to_f32() + 3.0, b.r / GRAIN * u, b.r / GRAIN * u * 0.6, INK, 1.0)
+        if b.age > -0.55 { for m in [-1i32, 1] { stare(mut c.sheet, c.size, pix(b.x) + m * 4, pix(b.y) + 2, 2, pix(r.me.x), pix(r.me.y), b.age > -0.12) } }
+    }
+    if r.boss is .Some(b) {
+        if b.deed == Deed.Raise { hoop(mut c.sheet, c.size, b.mark.x / GRAIN, b.mark.y / GRAIN, 10.0, 1.2, ROSE, 1.0); fill(mut c.sheet, c.size, pix(b.mark.x) - 1, pix(b.mark.y) - 1, 3, 3, ROSE, 1.0) }
+        if b.form == Form.Worm && b.deed == Deed.Rush && b.t < 0.62 {
+            // Where it is going to go.
+            let (s, o) = std.f32.sin_cos(b.heading)
+            for i in 1..26u64 { let q = i.to_f32() * 22.0 + 30.0; if std.f32.abs(b.x + o * q - MID_X) < hw && std.f32.abs(b.y + s * q - MID_Y) < hh { fill(mut c.sheet, c.size, pix(b.x + o * q) - 1, pix(b.y + s * q) - 1, 3, 3, if std.f32.fract(r.clock * 4.0 - i.to_f32() * 0.12) > 0.5 { SNOW } else { ROSE }, 1.0) } }
+        }
+    }
+    // Lines of those that take aim, and arrows of those about to charge.
+    for b in r.beasts {
+        if b.act != Act.Warn || b.age < 0.0 { continue }
+        let (s, o) = std.f32.sin_cos(b.face)
+        if b.traits.breed == Breed.Sniper {
+            let sure = b.load < 0.3
+            for i in 0..90u64 {
+                let q = b.r + i.to_f32() * 8.0
+                let p = Point { x: b.x + o * q, y: b.y + s * q }
+                if std.f32.abs(p.x - MID_X) > hw || std.f32.abs(p.y - MID_Y) > hh || r.blocked(p.x, p.y) { break }
+                if sure || i % 2 == 0 { fill(mut c.sheet, c.size, pix(p.x), pix(p.y), if sure { 2 } else { 1 }, if sure { 2 } else { 1 }, if sure { SNOW } else { ROSE }, 1.0) }
+            }
+        }
+        if b.traits.breed == Breed.Timer { hoop(mut c.sheet, c.size, b.x / GRAIN, b.y / GRAIN, (if b.crown { 112.0 } else { 88.0 }) * 0.8 / GRAIN, 1.0, if std.f32.fract(r.clock * 9.0) < 0.5 { SNOW } else { ROSE }, 1.0) }
+        if b.traits.breed == Breed.Switcher {
+            // Between you two: this is going to change.
+            let far = std.f32.sqrt((r.me.x - b.x) * (r.me.x - b.x) + (r.me.y - b.y) * (r.me.y - b.y))
+            let n = (far / 20.0).to_u64() + 1
+            for i in 1..n { let t = i.to_f32() / n.to_f32(); fill(mut c.sheet, c.size, pix(mix(b.x, r.me.x, t)) - 1, pix(mix(b.y, r.me.y, t)) - 1, 2, 2, if std.f32.fract(t * 3.0 - r.clock * 3.0) < 0.5 { SNOW } else { CLAY }, 1.0) }
+            hoop(mut c.sheet, c.size, r.me.x / GRAIN, r.me.y / GRAIN + 1.0, 6.0 + 10.0 * std.f32.clamp(b.load / 0.85, 0.0, 1.0), 0.8, SNOW, 1.0)
+        }
+        if b.traits.breed is .Brute | .Roller {
+            for i in 0..5u64 { let q = b.r + 14.0 + i.to_f32() * 13.0; fill(mut c.sheet, c.size, pix(b.x + o * q) - 1, pix(b.y + s * q) - 1, 3, 3, if std.f32.fract(r.clock * 5.0 - i.to_f32() * 0.2) > 0.5 { SNOW } else { b.traits.breed.colour() }, 1.0) }
+        }
+    }
+}
+
+/// The shopkeeper: a rubber duck behind a counter. It is very glad to see you.
+priv fn Painter.keeper(mut c: Painter, r: Run) {
+    let x = pix(MID_X)
+    let y = pix(MID_Y) - 24
+    let bob = (std.f32.sin(r.clock * 2.2) * 1.4).to_i32()
+    let tx = pix(r.me.x)
+    let ty = pix(r.me.y)
+    c.shadow(MID_X, MID_Y - 48.0, 44.0)
+    duck(mut c.sheet, c.size, x, y + bob, 11, tx, ty, std.f32.clamp(1.5 - std.f32.sqrt((r.me.x - MID_X) * (r.me.x - MID_X) + (r.me.y - MID_Y + 60.0) * (r.me.y - MID_Y + 60.0)) / 120.0, 0.0, 1.0), blinks(r.clock, 0.3))
+    // The counter.
+    block(mut c.sheet, c.size, x - 25, y + 10, 51, 17, WOOD)
+    fill(mut c.sheet, c.size, x - 25, y + 10, 51, 3, TAN, 1.0)
+    fill(mut c.sheet, c.size, x - 25, y + 10, 51, 1, SAND, 1.0)
+    c.light.pool(x.to_f32(), y.to_f32(), 34.0, SUN, 0.08)
+}
+
+/// A duck with a head of `r` pixels. The nearer you are, the more it smiles.
+pub fn duck(mut out: [u32], s: Size, x: i32, y: i32, r: i32, tx: i32, ty: i32, near: f32, shut: bool) {
+    bead(mut out, s, x, y + r * 15 / 10, r * 135 / 100, r * 82 / 100, SUN, 1.0)
+    for m in [-1i32, 1] { bead(mut out, s, x + m * r * 118 / 100, y + r * 15 / 10, r * 30 / 100, r * 48 / 100, AMBER, 1.0) }
+    bead(mut out, s, x, y, r, r * 92 / 100, SUN, 1.0)
+    fill(mut out, s, x - 1, y - r - 3, 2, 3, INK, 1.0)
+    for m in [-1i32, 1] { stare(mut out, s, x + m * r * 42 / 100, y - r * 28 / 100, std.num.max(r * 27 / 100, 3), tx, ty, shut) }
+    let by = y + r * 30 / 100
+    bead(mut out, s, x, by, r * 55 / 100, std.num.max(r * 16 / 100, 2), FLAME, 1.0)
+    let h = (near * r.to_f32() * 0.42).to_i32()
+    if h > 1 { grin(mut out, s, x, by + std.num.max(r * 14 / 100, 2), r * 42 / 100, h); for u in -r * 4 / 10..r * 4 / 10 + 1 { fill(mut out, s, x + u, by + std.num.max(r * 14 / 100, 2) + h - u * u * 5 / (r * r), 1, 1, RUST, 1.0) } }
+}
+
+/// A token.
+fn coin(mut out: [u32], s: Size, x: i32, y: i32) {
+    fill(mut out, s, x - 2, y - 3, 5, 7, INK, 1.0)
+    fill(mut out, s, x - 3, y - 2, 7, 5, INK, 1.0)
+    fill(mut out, s, x - 1, y - 2, 3, 5, SUN, 1.0)
+    fill(mut out, s, x - 2, y - 1, 5, 3, SUN, 1.0)
+    fill(mut out, s, x - 1, y - 1, 1, 2, SNOW, 1.0)
+    fill(mut out, s, x + 1, y, 1, 2, FLAME, 1.0)
+}
+
+priv fn Painter.gift(mut c: Painter, r: Run, g: Gift) {
+    let bob = (std.f32.sin(r.clock * 3.0 + g.x) * 1.2).to_i32()
+    let x = pix(g.x)
+    let y = pix(g.y)
+    if g.thing == Thing.Token {
+        coin(mut c.sheet, c.size, x, y - (std.f32.max(0.45 - g.age, 0.0) * 14.0).to_i32())
+        return
+    }
+    c.shadow(g.x, g.y + 14.0, 18.0)
+    match g.thing {
+        .Heart => { heart(mut c.sheet, c.size, x - 6, y - 7 + bob, 2, ROSE); c.light.pool(x.to_f32(), y.to_f32(), 14.0, ROSE, 0.2) }
+        .Coffee => {
+            for q in [(-1i32, 0i32), (1, 0), (0, 1), (0, -1)] { stamp(mut c.sheet, c.size, x - 6 + q.0, y - 9 + bob + q.1, CUP, INK, 2, 1.0) }
+            stamp(mut c.sheet, c.size, x - 6, y - 9 + bob, CUP, CREAM, 2, 1.0)
+            fill(mut c.sheet, c.size, x - 6, y - 3 + bob, 10, 1, WOOD, 1.0)
+        }
+        .Tool => {
+            block(mut c.sheet, c.size, x - 9, y - 8 + bob, 18, 13, BONE)
+            fill(mut c.sheet, c.size, x - 8, y - 5 + bob, 16, 9, INK, 1.0)
+            for i in 0..3i32 { fill(mut c.sheet, c.size, x - 7 + i * 3, y - 7 + bob, 1, 1, [ROSE, AMBER, LEAF][i.to_u64()], 1.0) }
+            letter(mut c.sheet, c.size, x - 7, y - 4 + bob, '>', MINT)
+            if std.f32.fract(r.clock * 1.6) < 0.6 { fill(mut c.sheet, c.size, x, y - 3 + bob, 3, 6, MINT, 1.0) }
+        }
+        _ => {
+            package(mut c.sheet, c.size, x, y - 3 + bob, r.shelf[g.item].gives, 1)
+            c.light.pool(x.to_f32(), y.to_f32(), 18.0, if r.shelf[g.item].gives.rare() { PINK } else { SUN }, 0.14)
+        }
+    }
+}
+
+/// A heart, `k` pixels to a pixel.
+pub fn heart(mut out: [u32], s: Size, x: i32, y: i32, k: i32, c: u32) {
+    for q in [(-1i32, 0i32), (1, 0), (0, 1), (0, -1)] { stamp(mut out, s, x + q.0, y + q.1, HEARTS, INK, k, 1.0) }
+    stamp(mut out, s, x, y, HEARTS, c, k, 1.0)
+    fill(mut out, s, x + k, y + k, k, k, SNOW, 1.0)
+}
+
+/// A cardboard box with the mark of what is in it. The rare ones have a ribbon.
+pub fn package(mut out: [u32], s: Size, x: i32, y: i32, e: Effect, k: i32) {
+    let rare = e.rare()
+    block(mut out, s, x - 8 * k, y - 7 * k, 16 * k, 14 * k, if rare { PINK } else { TAN })
+    fill(mut out, s, x - 8 * k, y - 7 * k, 16 * k, 3 * k, if rare { SNOW } else { SAND }, 1.0)
+    fill(mut out, s, x - 8 * k, y + 6 * k, 16 * k, k, if rare { ORCHID } else { WOOD }, 1.0)
+    for u in 0..5i32 { let bits = column(e.sign(), u.to_u64()).to_u32(); for v in 0..8i32 { if (bits >> v.to_u32()) & 1 == 1 { fill(mut out, s, x + (u - 2) * k, y + (v - 2) * k, k, k, INK, 1.0) } } }
+}
+
+priv fn Painter.actors(mut c: Painter, r: Run) {
+    // Those further down stand in front.
+    let order: Vec<(i32, u64)> = []
+    for i in 0..r.beasts.len() { order.push(((r.beasts[i].y + r.beasts[i].r * 0.7).to_i32() * 8, i)) }
+    for i in 0..r.floor.chambers[r.room].rocks.len() { let q = r.floor.chambers[r.room].rocks[i]; order.push(((q.y + q.h).to_i32() * 8 - 60, 1000 + i)) }
+    for i in 0..r.floor.chambers[r.room].barrels.len() { order.push(((r.floor.chambers[r.room].barrels[i].y + 8.0).to_i32() * 8, 2000 + i)) }
+    order.push(((r.me.y + 9.0).to_i32() * 8, 5000))
+    if r.boss is .Some(b) { order.push((b.y.to_i32() * 8, 6000)) }
+    order.sort_by_key { o => o.0 }
+    for o in order {
+        let k = o.1
+        if k == 5000 { c.hero(r) } else if k == 6000 { if r.boss is .Some(b) { match b.form { .Giant => { c.giant(r, b) }, .Worm => { c.worm(r, b) }, .Eye => { c.watcher(r, b) } } } }
+        else if k >= 2000 { c.barrel(r, r.floor.chambers[r.room].barrels[k - 2000]) } else if k >= 1000 { c.rock(r, r.floor.chambers[r.room].rocks[k - 1000]) } else { c.beast(r, r.beasts[k]) }
+    }
+    // Nobody loses sight of themselves behind the boss.
+    if r.boss is .Some(b) {
+        if b.form == Form.Giant && r.me.y < b.y && r.me.y > b.y - 230.0 && std.f32.abs(r.me.x - b.x) < 110.0 && r.stage == Stage.Play { inked(mut c.sheet, c.size, pix(r.me.x) - 5, pix(r.me.y) - 15, r.hero.ch, AQUA, 2) }
+    }
+}
+
+/// The scarf says who it is.
+pub fn Hero.scarf(h: Hero) -> u32 { match h.ch { '$' => MINT, '&' => PINK, '#' => SUN, _ => FLAME } }
+
+/// Somebody made of a letter, a scarf and two legs. `(x, y)` is between the feet.
+@overflow(wrap)
+pub fn figure(mut out: [u32], s: Size, x: i32, y: i32, h: Hero, swing: f32, colour: u32, k: i32) {
+    for m in [-1i32, 1] {
+        let up = std.f32.max(swing * m.to_f32(), 0.0).to_i32()
+        fill(mut out, s, x + (if m < 0 { -4 * k / 2 - 1 } else { k / 2 }), y - 7 * k / 2 - up, 3 * k / 2 + 2, 7 * k / 2 + 1, INK, 1.0)
+        fill(mut out, s, x + (if m < 0 { -4 * k / 2 } else { k / 2 + 1 }), y - 7 * k / 2 - up, 3 * k / 2, 7 * k / 2, blend(colour, DUST, 0.25), 1.0)
+    }
+    inked(mut out, s, x - 5 * k / 2, y - 11 * k, h.ch, colour, k)
+    fill(mut out, s, x - 3 * k, y - 4 * k - 1, 6 * k, k + 2, INK, 1.0)
+    fill(mut out, s, x - 3 * k + 1, y - 4 * k, 6 * k - 2, k, h.scarf(), 1.0)
+}
+
+priv fn Painter.hero(mut c: Painter, r: Run) {
+    let m = r.me
+    let x = pix(m.x - m.aim.x * m.kick * 3.0)
+    let y = pix(m.y - m.aim.y * m.kick * 3.0) + 4
+    // Straight down from the floor above.
+    if r.slid == 9 && r.fresh < 0.30 && r.stage == Stage.Play {
+        let u = 1.0 - r.fresh / 0.30
+        c.shadow(m.x, m.y + 10.0, 40.0 * (1.0 - u) + 6.0)
+        figure(mut c.sheet, c.size, x, y - (u * 150.0).to_i32(), r.hero, std.f32.sin(r.clock * 30.0) * 3.0, SNOW, 2)
+        return
+    }
+    if r.stage == Stage.Dead {
+        c.shadow(m.x, m.y + 12.0, 24.0)
+        inked(mut c.sheet, c.size, x - 5, y - 12, r.hero.ch, WINE, 2)
+        return
+    }
+    if r.twin > 0.0 {
+        let p = r.shade()
+        if r.twin > 1.5 || std.f32.fract(r.clock * 6.0) > 0.4 { figure(mut c.sheet, c.size, pix(p.x), pix(p.y) + 4, r.hero, 0.0, AQUA, 2) }
+    }
+    // Your shadow falls away from where you look. Now and then it opens its eyes.
+    let sx = pix(m.x - m.aim.x * 24.0)
+    let sy = pix(m.y + 10.0 - m.aim.y * 7.0)
+    oval(mut c.sheet, c.size, sx.to_f32(), sy.to_f32(), 7.0, 3.6, INK, 0.75)
+    let odd: f32 = 0.18 + 0.14 * r.depth.to_f32()
+    if std.f32.fract(r.clock * 0.11 + 0.4) < odd && !blinks(r.clock, 0.7) { fill(mut c.sheet, c.size, sx - 4, sy - 1, 2, 2, FOG, 1.0); fill(mut c.sheet, c.size, sx + 2, sy - 1, 2, 2, FOG, 1.0) }
+    let swing = std.f32.sin(m.stride * 1.6) * std.f32.min((std.f32.abs(m.vx) + std.f32.abs(m.vy)) / 90.0, 1.0) * 3.0
+    if m.dash > 0.0 { for i in 1..4u64 { let t = i.to_f32() * 0.028; let u = pix(m.x - m.vx * t) - 5; let v = pix(m.y - m.vy * t) - 18; for q in 0..5i32 { let bits = column(r.hero.ch, q.to_u64()).to_u32(); for w in 0..8i32 { if (bits >> w.to_u32()) & 1 == 1 { fill(mut c.sheet, c.size, u + q * 2, v + w * 2, 2, 2, if r.kit.spikes { FLAME } else { AQUA }, 0.7 - i.to_f32() * 0.18) } } } } }
+    let blinking = m.safe > 0.3 && m.dash <= 0.0 && std.f32.fract(r.clock * 7.0) < 0.5
+    let own = if m.safe > 0.95 && m.dash <= 0.0 { ROSE } else if blinking { CLAY } else if r.force > 0.0 { SUN } else { SNOW }
+    figure(mut c.sheet, c.size, x, y, r.hero, swing, own, 2)
+    // Nobody is in a hurry.
+    if r.idle > 5.0 && !r.closed() && r.pride <= 0.0 {
+        let u = (std.f32.fract(r.idle * 0.22) < 0.2)
+        badge(mut c.sheet, c.size, x + 6, y - (if u { 17 } else { 11 }), CUP, CREAM)
+        let k = std.f32.fract(r.clock * 0.7)
+        dot(mut c.sheet, c.size, x + 9 + (std.f32.sin(r.clock * 4.0) * 1.5).to_i32(), y - 13 - (k * 9.0).to_i32(), FOG)
+    }
+    // What you hold up when you have found something.
+    if r.pride > 1.4 && r.proud is .Some(i) { package(mut c.sheet, c.size, x, y - 32, r.shelf[i].gives, 1); c.light.pool(x.to_f32(), (y - 32).to_f32(), 22.0, SUN, 0.4) }
+    // Where you shoot.
+    let ax = pix(m.x + m.aim.x * (40.0 - m.kick * 8.0))
+    let ay = pix(m.y - 14.0 + m.aim.y * (40.0 - m.kick * 8.0))
+    fill(mut c.sheet, c.size, ax - 1, ay - 1, 3, 3, INK, 1.0)
+    fill(mut c.sheet, c.size, ax, ay, 1, 1, SNOW, 1.0)
+    if m.kick > 0.6 { c.light.pool(ax.to_f32(), ay.to_f32(), 10.0, AQUA, 0.5) }
+    if r.kit.guard && m.guard == 0 { hoop(mut c.sheet, c.size, x.to_f32(), (y - 9).to_f32(), 14.0, 0.6, AQUA, 0.6 + 0.2 * std.f32.sin(r.clock * 5.0)) }
+    if m.rest > 0.0 {
+        fill(mut c.sheet, c.size, x - 7, y + 3, 14, 3, INK, 1.0)
+        fill(mut c.sheet, c.size, x - 6, y + 4, (12.0 * (1.0 - m.rest / r.kit.rest)).to_i32(), 1, AQUA, 1.0)
+    }
+    c.light.pool(m.x / GRAIN, m.y / GRAIN - 3.0, 32.0, CREAM, 0.05)
+    for k in 0..r.kit.orbit {
+        let p = r.friend(k)
+        // A very small duck.
+        let u = pix(p.x)
+        let v = pix(p.y)
+        bead(mut c.sheet, c.size, u, v + 1, 3, 2, SUN, 1.0)
+        bead(mut c.sheet, c.size, u + 2, v - 2, 2, 2, SUN, 1.0)
+        fill(mut c.sheet, c.size, u + 5, v - 2, 2, 1, FLAME, 1.0)
+        dot(mut c.sheet, c.size, u + 2, v - 3, INK)
+    }
+}
+
+// What flies
+// ----------
+
+priv fn Painter.air(mut c: Painter, r: Run) {
+    for p in r.puffs {
+        let u = p.age / 0.5
+        let e = 1.0 - (1.0 - u) * (1.0 - u)
+        let x = p.x / GRAIN
+        let y = p.y / GRAIN
+        let size = p.r / GRAIN
+        hoop(mut c.sheet, c.size, x, y, size * e, 2.4 * (1.0 - u) + 0.6, blend(p.colour, SNOW, 0.5), 1.0 - u * 0.7)
+        // The very big ones are only rings: nobody wants to be blinded.
+        if size > 44.0 { hoop(mut c.sheet, c.size, x, y, size * e * 0.8, 1.0, p.colour, 0.8 - u * 0.7) } else if u < 0.2 { oval(mut c.sheet, c.size, x, y, size * 0.6, size * 0.6, SNOW, 1.0) } else if u < 0.45 { hoop(mut c.sheet, c.size, x, y, size * 0.4 * e, size * 0.25, p.colour, 0.8 - u) }
+        c.light.pool(x, y, size * 1.1, p.colour, 0.4 * (1.0 - u))
+    }
+    for f in r.flecks {
+        if f.rest { continue }
+        let x = pix(f.x)
+        let y = pix(f.y - f.z)
+        if legible(f) { letter(mut c.sheet, c.size, x - 2, y - 4, f.ch, paint_of(f.hue)) } else { fill(mut c.sheet, c.size, x, y, 2, 2, paint_of(f.hue), 1.0) }
+    }
+    for s in r.sparks { let k: i32 = if s.life > 0.2 { 2 } else { 1 }; fill(mut c.sheet, c.size, pix(s.x), pix(s.y), k, k, s.colour, 1.0) }
+    // Thrown over the desks, turning as it goes.
+    for q in r.tosses {
+        let u = q.t / q.full
+        let x = pix(mix(q.ax, q.bx, u))
+        let y = pix(mix(q.ay, q.by, u) - std.f32.sin(u * 3.1416) * 130.0)
+        block(mut c.sheet, c.size, x - 4, y - 4, 9, 9, ROSE)
+        fill(mut c.sheet, c.size, x - 4, y - 4, 9, 2, PINK, 1.0)
+        letter(mut c.sheet, c.size, x - 2, y - 3, q.ch, INK)
+    }
+    // What a getter pulls in.
+    for b in r.beasts {
+        if b.traits.breed != Breed.Getter || b.act != Act.Go || b.age < 0.0 { continue }
+        for i in 0..26u64 {
+            let q = std.rand.splitmix_mix(i * 31 + 7)
+            let (s, o) = std.f32.sin_cos((q % 628).to_f32() * 0.01)
+            let u = 1.0 - std.f32.fract(r.clock * 1.5 + ((q >> 20) % 100).to_f32() * 0.01)
+            let far = b.r + 300.0 * u * u
+            let p = Point { x: b.x + o * far, y: b.y + s * far }
+            let (hw, hh) = r.half()
+            if std.f32.abs(p.x - MID_X) < hw && std.f32.abs(p.y - MID_Y) < hh { let k: i32 = if u < 0.5 { 2 } else { 1 }; fill(mut c.sheet, c.size, pix(p.x), pix(p.y), k, k, if i % 3 == 0 { SNOW } else { GRAPE }, 1.0) }
+        }
+    }
+    for k in 0..r.kit.bots {
+        // A very small robot.
+        let p = r.helper_at(k)
+        let u = pix(p.x)
+        let v = pix(p.y)
+        block(mut c.sheet, c.size, u - 4, v - 3, 9, 7, STEEL)
+        fill(mut c.sheet, c.size, u - 3, v - 1, 7, 3, INK, 1.0)
+        for m in [-2i32, 2] { fill(mut c.sheet, c.size, u + m, v, 1, 1, MINT, 1.0) }
+        fill(mut c.sheet, c.size, u, v - 6, 1, 2, STEEL, 1.0)
+        dot(mut c.sheet, c.size, u, v - 7, if std.f32.fract(r.clock * 2.0 + k.to_f32() * 0.5) < 0.5 { ROSE } else { WINE })
+    }
+    for d in r.darts {
+        let x = pix(d.x)
+        let y = pix(d.y)
+        if d.mine {
+            let own = if d.crit { SUN } else if r.kit.burn > 0.0 { AMBER } else if r.kit.chill { AQUA } else { SNOW }
+            fill(mut c.sheet, c.size, pix(d.x - d.vx * 0.018), pix(d.y - d.vy * 0.018), 2, 2, if d.crit || r.kit.burn > 0.0 { FLAME } else { DUST }, 1.0)
+            if d.small { block(mut c.sheet, c.size, x - 1, y - 1, 2, 2, own) } else { inked(mut c.sheet, c.size, x - 2, y - 4, d.ch, own, if d.r > 6.5 { 2 } else { 1 }) }
+            c.light.pool(x.to_f32(), y.to_f32(), 7.0, AQUA, 0.25)
+            continue
+        }
+        // Dark, then bright: nobody should have to look for these.
+        let q: i32 = if d.big { 5 } else { 3 }
+        let cold = r.still > 0.0
+        for v in -q - 1..q + 2 { for u in -q - 1..q + 2 { let z = u * u + v * v; if z <= (q + 1) * (q + 1) { dot(mut c.sheet, c.size, x + u, y + v, if z > q * q { INK } else if z > (q - 1) * (q - 1) + 1 { if cold { SEA } else { ROSE } } else { if cold { FOG } else { CREAM } }) } } }
+        if d.big { letter(mut c.sheet, c.size, x - 2, y - 3, d.ch, if cold { SEA } else { WINE }) } else { fill(mut c.sheet, c.size, x, y - 1, 1, 3, if cold { SEA } else { WINE }, 1.0) }
+    }
+}
+
+/// What is near, in words.
+priv fn Painter.names(mut c: Painter, r: Run) {
+    c.talks = false
+    if r.stage != Stage.Play || r.pride > 0.0 { return }
+    if r.praise > 0.0 && r.boss.is_none() {
+        // A review, over your head.
+        let t = 1.5 - r.praise
+        if r.praise > 0.25 || std.f32.fract(r.clock * 12.0) < 0.5 { shout_mid(mut c.sheet, c.size, pix(r.me.x), std.num.max(pix(r.me.y) - 34 - (ease(0.0, 0.3, t) * 8.0).to_i32(), 30), ["LGTM", "clean", "no notes", "0 errors", "ship it", "nice"][(r.clean + r.depth) % 6], MINT) }
+    }
+    if r.hatch() is .Some(p) { shout_mid(mut c.sheet, c.size, pix(p.x), pix(p.y) - 28, "down", SNOW) }
+    // The nearest thing on the floor says what it is. All that is for sale says what it costs.
+    let near: Option<u64> = .None
+    let best: f32 = 78.0
+    for i in 0..r.gifts.len() {
+        let g = r.gifts[i]
+        if g.thing == Thing.Token { continue }
+        if g.price > 0 {
+            let w = span("${g.price}")
+            coin(mut c.sheet, c.size, pix(g.x) - w / 2 - 5, pix(g.y) + 19)
+            shout(mut c.sheet, c.size, pix(g.x) - w / 2 + 2, pix(g.y) + 12, "${g.price}", if r.me.tokens >= g.price { SUN } else { ROSE })
+        }
+        let d = std.f32.sqrt((g.x - r.me.x) * (g.x - r.me.x) + (g.y - r.me.y) * (g.y - r.me.y))
+        if d < best { best = d; near = .Some(i) }
+    }
+    if near is .Some(i) {
+        let g = r.gifts[i]
+        let name = match g.thing { .Box => clip(r.shelf[g.item].name, 30), .Tool => TOOLS[g.item].name(), .Coffee => "coffee", _ => (if g.price > 0 { "a heart" } else { "" }) }
+        let says = match g.thing { .Box => r.shelf[g.item].says.clone(), .Tool => TOOLS[g.item].says(), .Coffee => "charges your command", _ => "" }
+        if name.len() > 0 { c.talks = true; c.note(pix(g.x), pix(g.y) + if g.price > 0 { 32 } else { 16 }, name, says, if g.thing == Thing.Box && r.shelf[g.item].gives.rare() { PINK } else { SUN }) }
+    }
+}
+
+/// Which file is behind the door you are at, and why there is a door.
+fn Run.sign(r: Run) -> Option<(str, str)> {
+    if r.closed() { return .None }
+    let (hw, hh) = r.half()
+    for w in 0..4u64 {
+        let to = r.floor.chambers[r.room].ways[w]
+        if to == 0 || r.floor.chambers[r.room].cracks[w] > 0 { continue }
+        if std.f32.abs(r.me.x - MID_X - WAY[w].0.to_f32() * hw) > 100.0 || std.f32.abs(r.me.y - MID_Y - WAY[w].1.to_f32() * hh) > 80.0 { continue }
+        let file = clip(leaf(r.survey.files[r.floor.chambers[to - 1].file].path), 28)
+        let role = r.floor.chambers[to - 1].role
+        let why = r.floor.chambers[r.room].whys[w]
+        return .Some(match role {
+            .Treasure => ("packages", "take one"), .Shop => ("the shop", "bring tokens"), .Boss => ("something big", file)
+            _ => (file, if why > 0 { "uses ${clip(r.survey.title(why - 1), 18)}" } else { "" })
+        })
+    }
+    .None
+}
+
+/// A stamp with a name, and what there is to say about it in a dark box below, from `y` down.
+priv fn Painter.note(mut c: Painter, x: i32, y: i32, one: str, two: str, own: u32) {
+    let lines: Vec<str> = if two.len() > 0 { wrap(two, 26) } else { [] }
+    let long = span(one) + 10
+    for l in lines { long = std.num.max(long, span(l) + 10) }
+    let h = 21 + lines.len().to_i32() * 17
+    let cx = std.num.clamp(x, long / 2 + 3, SW - long / 2 - 3)
+    let top = std.num.min(y, SH - h - 4)
+    if !lines.is_empty() { fill(mut c.sheet, c.size, cx - long / 2, top + 10, long, h - 8, INK, 0.88) }
+    seal_mid(mut c.sheet, c.size, cx, top, one, INK, own)
+    for i in 0..lines.len() { tell_mid(mut c.sheet, c.size, cx, top + 22 + i.to_i32() * 17, lines[i], FOG) }
+}
+
+/// How much things hurt.
+priv fn Painter.pips(mut c: Painter, r: Run) {
+    for p in r.pips {
+        if p.age > 0.5 { continue }
+        let text = "${p.n}"
+        let x = pix(p.x) - text.len().to_i32() * 3
+        let y = pix(p.y) - 6
+        for i in 0..text.len() { inked(mut c.sheet, c.size, x + i.to_i32() * 6, y, text.byte(i), if p.crit { SUN } else { SNOW }, 1) }
+    }
+}

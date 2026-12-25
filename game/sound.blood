@@ -1,0 +1,214 @@
+/// Every sound, made from sines and noise. Nothing is recorded.
+namespace codebasement
+
+pub const RATE: u64 = 32000
+const TURN: f32 = 6.2831853
+
+/// How long each sound is, in the order of the cue bits.
+const LONG: [f32; 30] = [0.13, 0.10, 0.45, 0.55, 0.26, 0.42, 0.34, 1.3, 0.6, 0.4, 0.18, 1.1, 1.3, 1.8, 0.16, 0.5, 1.2, 2.0, 3.4, 2.8, 0.05, 0.16, 0.7, 0.24, 0.46, 0.9, 0.24, 0.5, 0.6, 9.0]
+
+@inline(always)
+fn wave(x: f32) -> f32 { std.f32.sin(x * TURN) }
+@inline(always)
+fn saw(x: f32) -> f32 { 2.0 * (x - std.f32.floor(x)) - 1.0 }
+@inline(always)
+priv fn buzz(x: f32) -> f32 { if x - std.f32.floor(x) < 0.5 { 1.0 } else { -1.0 } }
+@inline(always)
+fn fade(t: f32, rate: f32) -> f32 { std.f32.exp(-t * rate) }
+
+/// Notes one after the other, like a bell.
+priv fn bells(t: f32, notes: [(f32, f32)], rate: f32) -> f32 {
+    let sum: f32 = 0.0
+    for n in notes { if t > n.0 { let u = t - n.0; sum += (wave(u * n.1) + 0.35 * wave(u * n.1 * 2.0) * fade(u, 4.0) + 0.16 * wave(u * n.1 * 3.0) * fade(u, 9.0)) * fade(u, rate) } }
+    sum
+}
+
+pub fn sound(which: u32) -> Vec<f32> {
+    if which.to_u64() >= LONG.len() { return [] }
+    let long = LONG[which.to_u64()]
+    let n = (long * RATE.to_f32()).to_u64()
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let dice = Dice.new(41 + which.to_u64())
+    let a: f32 = 0.0
+    let b: f32 = 0.0
+    let slide: f32 = 0.0
+    let step = 1.0 / RATE.to_f32()
+    for i in 0..n {
+        let t = i.to_f32() * step
+        let u = t / long
+        let arc = std.f32.sin(u * 3.1416)
+        let hiss = dice.roll() * 2.0 - 1.0
+        let v: f32 = match which {
+            // Shooting: a key being pressed, more or less.
+            0 => {
+                slide += (240.0 + 620.0 * fade(t, 40.0)) * step
+                a += (hiss - a) * 0.5
+                wave(slide) * fade(t, 30.0) * 0.30 + a * fade(t, 130.0) * 0.30
+            }
+            // Hitting.
+            1 => {
+                a += (hiss - a) * 0.6
+                slide += (150.0 + 260.0 * fade(t, 60.0)) * step
+                a * fade(t, 70.0) * 0.35 + buzz(slide) * fade(t, 45.0) * 0.12
+            }
+            // Bursting.
+            2 => {
+                a += (hiss - a) * 0.35
+                slide += (54.0 + 460.0 * fade(t, 20.0)) * step
+                let tick = if dice.roll() > 0.978 { hiss } else { 0.0 }
+                b += (tick * 3.0 - b) * 0.5
+                wave(slide) * fade(t, 11.0) * 0.8 + a * fade(t, 22.0) * 0.75 + b * fade(t, 6.0) * 0.5
+            }
+            // Being hurt.
+            3 => {
+                slide += (420.0 * fade(t, 7.0) + 58.0) * step
+                a += (hiss - a) * 0.4
+                (buzz(slide) * 0.28 + wave(slide * 0.5) * 0.5) * fade(t, 6.0) + a * fade(t, 18.0) * 0.6
+            }
+            // A dash.
+            4 => {
+                a += (hiss - a) * (0.07 + 0.35 * arc)
+                b += (a - b) * 0.02
+                (a - b) * arc * 0.75
+            }
+            // A door.
+            5 => {
+                a += (hiss - a) * 0.12
+                slide += (56.0 + 44.0 * fade(t, 12.0)) * step
+                let late = std.f32.max(t - 0.14, 0.0)
+                a * fade(t, 10.0) * 0.8 + wave(slide) * fade(t, 12.0) * 0.4 + if t > 0.14 { wave(late * 98.0) * fade(late, 16.0) * 0.6 } else { 0.0 }
+            }
+            // A token.
+            6 => bells(t, [(0.0, 1318.5), (0.065, 1975.5)], 13.0) * 0.20
+            // A package.
+            7 => bells(t, [(0.0, 392.0), (0.08, 493.9), (0.16, 587.3), (0.24, 784.0), (0.40, 987.8)], 4.5) * 0.17
+            // A heart.
+            8 => bells(t, [(0.0, 523.3), (0.09, 784.0)], 7.0) * 0.24
+            // Something breaks.
+            9 => {
+                a += (hiss - a) * 0.7
+                a * fade(t, 15.0) * 0.5 + (wave(t * 2093.0) + wave(t * 2637.0) + wave(t * 3322.0)) * fade(t, 12.0) * 0.10
+            }
+            // A shot against a shield.
+            10 => (wave(t * 1180.0) + 0.6 * wave(t * 1773.0) + 0.4 * wave(t * 2690.0)) * fade(t, 26.0) * 0.20
+            // An explosion.
+            11 => {
+                a += (hiss - a) * (0.06 + 0.34 * fade(t, 6.0))
+                slide += (30.0 + 130.0 * fade(t, 14.0)) * step
+                std.f32.clamp((wave(slide) * fade(t, 4.5) * 0.9 + a * fade(t, 5.0) * 1.6) * 1.3, -0.95, 0.95) * 0.9
+            }
+            // Something heavy comes down.
+            12 => {
+                a += (hiss - a) * 0.10
+                slide += (32.0 + 110.0 * fade(t, 13.0)) * step
+                wave(slide) * fade(t, 3.8) * 0.95 + a * fade(t, 7.0) * 1.2
+            }
+            // A boss that has seen you.
+            13 => {
+                slide += (58.0 + 30.0 * arc + 5.0 * wave(t * 21.0)) * step
+                a += (hiss - a) * 0.16
+                b += (saw(slide) * 0.6 + saw(slide * 1.51) * 0.4 + a * 0.9 - b) * (0.05 + 0.18 * arc)
+                b * std.f32.sin(std.f32.min(u * 7.0, 1.0) * 1.5708) * (1.0 - u) * 1.7
+            }
+            // Their shots.
+            14 => {
+                slide += (170.0 + 210.0 * fade(t, 30.0)) * step
+                a += (hiss - a) * 0.25
+                (wave(slide) * 0.34 + a * 0.25) * fade(t, 24.0)
+            }
+            // Gone, or back.
+            15 => {
+                slide += (180.0 + 1300.0 * u * u) * step
+                a += (hiss - a) * (0.1 + 0.5 * u)
+                (wave(slide) * 0.22 + wave(slide * 1.5) * 0.12 + a * 0.25) * arc
+            }
+            // Here it comes.
+            16 => (buzz(t * 98.0) * 0.10 + saw(t * 147.0) * 0.08 + saw(t * 49.3) * 0.16) * (if t - std.f32.floor(t / 0.3) * 0.3 < 0.18 { 1.0 } else { 0.25 }) * (1.0 - u * 0.6)
+            // You are dead.
+            17 => {
+                slide += (164.0 * fade(t, 1.3) + 36.0) * step
+                a += (saw(slide) * 0.7 + saw(slide * 1.007) * 0.4 - a) * 0.09
+                a * (1.0 - u) * 0.95
+            }
+            // All of it done.
+            18 => bells(t, [(0.0, 261.6), (0.13, 329.6), (0.26, 392.0), (0.39, 523.3), (0.62, 493.9), (0.75, 587.3), (0.88, 784.0), (1.1, 1046.5), (1.1, 659.3), (1.1, 523.3)], 1.7) * 0.15 * std.f32.min((long - t) * 3.0, 1.0)
+            // A boss comes down, and all its letters with it.
+            19 => {
+                a += (hiss - a) * (0.05 + 0.2 * fade(t, 1.6))
+                slide += (28.0 + 90.0 * fade(t, 5.0)) * step
+                let clatter = if dice.roll() > 0.987 { hiss } else { 0.0 }
+                b += (clatter * 2.6 - b) * 0.5
+                wave(slide) * fade(t, 1.7) * 0.8 + a * fade(t, 2.2) + b * arc * 0.6
+            }
+            // Menus.
+            20 => wave(t * 880.0) * fade(t, 80.0) * 0.20
+            21 => (wave(t * 587.3) * fade(t, 34.0) + (if t > 0.05 { wave((t - 0.05) * 880.0) * fade(t - 0.05, 34.0) } else { 0.0 })) * 0.26
+            // A command.
+            22 => {
+                slide += (220.0 + 700.0 * std.f32.min(u * 3.0, 1.0)) * step
+                a += (hiss - a) * 0.3
+                (buzz(slide) * 0.08 + wave(slide * 2.0) * 0.16 + a * 0.12) * fade(t, 5.0)
+            }
+            // No.
+            23 => buzz(t * (if t < 0.1 { 155.6 } else { 116.5 })) * 0.12 * std.f32.min((long - t) * 40.0, 1.0)
+            // A duck.
+            24 => {
+                let q = if t < 0.2 { t / 0.2 } else { std.f32.max(t - 0.24, 0.0) / 0.2 }
+                slide += (430.0 - 130.0 * q) * step
+                let loud = if t < 0.2 { std.f32.sin(q * 3.1416) } else if t < 0.24 { 0.0 } else { std.f32.sin(std.f32.min(q, 1.0) * 3.1416) }
+                a += (saw(slide) - a) * 0.45
+                b += (a - b) * 0.10
+                (a - b) * loud * 0.55
+            }
+            // A beam.
+            25 => {
+                slide += (96.0 + 3.0 * wave(t * 31.0)) * step
+                a += (saw(slide) + saw(slide * 2.01) * 0.6 + hiss * 0.4 - a) * 0.3
+                a * std.f32.min(u * 12.0, 1.0) * (1.0 - u) * 0.42
+            }
+            // Your heart, when there is only one left.
+            27 => {
+                let late = std.f32.max(t - 0.19, 0.0)
+                slide += (44.0 + 30.0 * fade(t, 40.0) + if t > 0.19 { 22.0 * fade(late, 40.0) } else { 0.0 }) * step
+                wave(slide) * (fade(t, 20.0) * 0.8 + if t > 0.19 { fade(late, 17.0) * 0.55 } else { 0.0 }) * std.f32.min(t * 200.0, 1.0)
+            }
+            // Water, somewhere.
+            28 => {
+                slide += (880.0 + 900.0 * fade(t, 26.0) + 260.0 * u) * step
+                wave(slide) * fade(t, 21.0) * std.f32.min(t * 500.0, 1.0) * 0.4
+            }
+            // The cellar itself. It breathes in, and out.
+            29 => {
+                a += (hiss - a) * (0.012 + 0.020 * arc)
+                b += (a - b) * 0.05
+                slide += (41.0 + 1.5 * wave(t * 0.33)) * step
+                ((a * 0.4 + b) * 5.0 + wave(slide) * 0.16) * arc * arc * 0.5
+            }
+            // Something lands in the room.
+            _ => {
+                a += (hiss - a) * 0.08
+                slide += (62.0 + 90.0 * fade(t, 30.0)) * step
+                wave(slide) * fade(t, 16.0) * 0.4 + a * fade(t, 24.0) * 0.6
+            }
+        }
+        out[i] = std.f32.clamp(v, -1.0, 1.0)
+    }
+    // No click at the end.
+    let tail = std.num.min(n, 160)
+    for i in 0..tail { out[n - 1 - i] = out[n - 1 - i] * i.to_f32() / tail.to_f32() }
+    out
+}
+
+/// What a clap sounds like in a cellar, for one ear: everything is played in there.
+pub fn cellar(side: u32) -> Vec<f32> {
+    let n = RATE * 9 / 5
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    let dice = Dice.new(900 + side.to_u64())
+    let a: f32 = 0.0
+    for i in 0..n {
+        let t = i.to_f32() / RATE.to_f32()
+        a += (dice.roll() * 2.0 - 1.0 - a) * (0.12 + 0.55 * fade(t, 4.0))
+        out[i] = a * fade(t, 3.4) * std.f32.min(t * 90.0, 1.0) * 0.5
+    }
+    out
+}
