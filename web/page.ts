@@ -1,12 +1,21 @@
 // The browser's half: keys, mouse, controller, clock and files in, picture and sound out. The game
 // itself is in game/ (Blood). A folder you open is read here, in this page, and goes nowhere else.
-// pack/ puts projects.js, this file, the game and its examples into index.html.
-const WASM = '%WASM%'
-/** What can be played: `name`, `note`, and `data`, which boot() unpacks. `from` says where it is from if you opened it yourself, `at` where on GitHub that is.
- *  @type {{ name: string, note?: string, data: any, from?: string, at?: any }[]} */
-const PROJECTS = [/*PROJECTS*/]
+// pack/ puts projects.ts, this file, the game and its examples into index.html.
+interface Project {
+  name: string
+  note?: string
+  /** Gzip in base64 until boot() has unpacked it. */
+  data: string | Uint8Array<ArrayBuffer>
+  /** Where it is from, if you opened it yourself. */
+  from?: string
+  /** Where on GitHub it is. */
+  at?: Place
+}
+// index.html has these two, filled in by pack/.
+declare const WASM: string
+declare const PROJECTS: Project[]
 
-// These are the numbers of game/input.blood and game/app.blood. web/border.test.mjs sees to it that they stay the same.
+// These are the numbers of game/input.blood and game/app.blood. web/border.test.ts sees to it that they stay the same.
 const LEFT = 1, RIGHT = 2, DASH = 4, FIRE = 8, UP = 32, DOWN = 64, USE = 128, MAP = 256, BACK = 512, ENTER = 1024
 const SHOOT_UP = 2048, SHOOT_DOWN = 4096, SHOOT_LEFT = 8192, SHOOT_RIGHT = 16384, STICK = 32768
 const SHOOT = 1, HIT = 2, POP = 4, HURT = 8, COIN = 64, PICK = 128, HEAL = 256, BREAK = 512, TINK = 1024, BLAST = 2048, SLAM = 4096
@@ -14,23 +23,21 @@ const SPIT = 16384, WARP = 32768, LOST = 131072, WON = 262144, MOVE = 1048576, P
 const BATTLE = 134217728, BOSSES = 268435456, FAINT = 536870912
 const ASK_LOAD = 1, ASK_FOLDER = 2, ASK_GITHUB = 3, ASK_SAVE = 4, ASK_FULL = 5
 // Until here.
-const KEYS = { KeyA: LEFT, KeyD: RIGHT, KeyW: UP, KeyS: DOWN, Space: DASH, ShiftLeft: DASH, ShiftRight: DASH, KeyE: USE, KeyQ: USE, Tab: MAP, Escape: BACK, KeyP: BACK, Enter: ENTER, ArrowUp: SHOOT_UP, ArrowDown: SHOOT_DOWN, ArrowLeft: SHOOT_LEFT, ArrowRight: SHOOT_RIGHT }
+const KEYS: Record<string, number> = { KeyA: LEFT, KeyD: RIGHT, KeyW: UP, KeyS: DOWN, Space: DASH, ShiftLeft: DASH, ShiftRight: DASH, KeyE: USE, KeyQ: USE, Tab: MAP, Escape: BACK, KeyP: BACK, Enter: ENTER, ArrowUp: SHOOT_UP, ArrowDown: SHOOT_DOWN, ArrowLeft: SHOOT_LEFT, ArrowRight: SHOOT_RIGHT }
 // What is going on in the game, as `app_scene` says it.
 const STORY = 1, RUN = 2, OVER = 3, WAITING = 4
 // The world is W by H, its picture PW by PH.
 const W = 1440, H = 810, PW = 480, PH = 270, SOUNDS = 30, HEART = 27, DRIP = 28, AIR = 29, RATE = 32000
-/** @type {(id: string) => any} */
-const el = id => document.getElementById(id)
-/** @type {HTMLCanvasElement} */
-const view = el('view')
-const ink = view.getContext('2d', { alpha: false })
+const el = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+const view = el<HTMLCanvasElement>('view'), dialog = el<HTMLDialogElement>('github'), link = el<HTMLInputElement>('repo'), folder = el<HTMLInputElement>('folder')
+const ink = view.getContext('2d', { alpha: false })!
 const raw = document.createElement('canvas'); raw.width = PW; raw.height = PH
-const rawInk = raw.getContext('2d', { alpha: false })
-const store = { get(k) { try { return localStorage.getItem('codebasement.' + k) } catch { return null } }, set(k, v) { try { localStorage.setItem('codebasement.' + k, v) } catch {} } }
+const rawInk = raw.getContext('2d', { alpha: false })!
+const store = { get(k: string) { try { return localStorage.getItem('codebasement.' + k) } catch { return null } }, set(k: string, v: string) { try { localStorage.setItem('codebasement.' + k, v) } catch {} } }
 
 /** What the game is doing. While it starts it does nothing. */
 const scene = () => game === null ? 0 : blood.app_scene(game)
-const pause = ms => new Promise(done => setTimeout(done, ms))
+const pause = (ms: number) => new Promise(done => setTimeout(done, ms))
 
 // Picture
 // -------
@@ -44,23 +51,23 @@ function fit() {
 }
 addEventListener('resize', fit); fit()
 
-let toasts = 0
-function toast(text, long = 2600) { el('toast').textContent = text; el('toast').classList.add('on'); clearTimeout(toasts); toasts = setTimeout(() => el('toast').classList.remove('on'), long) }
+let toasts: ReturnType<typeof setTimeout> | undefined
+function toast(text: string, long = 2600) { el('toast').textContent = text; el('toast').classList.add('on'); clearTimeout(toasts); toasts = setTimeout(() => el('toast').classList.remove('on'), long) }
 
 /** Something went wrong that we can put into words. */
 class Sorry extends Error {}
-function oops(e, otherwise) { console.error(e); toast(e instanceof Sorry ? e.message : otherwise, 6000) }
+function oops(e: unknown, otherwise: string) { console.error(e); toast(e instanceof Sorry ? e.message : otherwise, 6000) }
 
 // Keys, mouse, controller
 // -----------------------
 
 let keys = 0, taps = 0, mx = W / 2, my = H / 2, pad = false, aim = [1, 0]
-function point(e) { const b = view.getBoundingClientRect(); mx = (e.clientX - b.left) / b.width * W; my = (e.clientY - b.top) / b.height * H; pad = false }
+function point(e: MouseEvent) { const b = view.getBoundingClientRect(); mx = (e.clientX - b.left) / b.width * W; my = (e.clientY - b.top) / b.height * H; pad = false }
 addEventListener('pointermove', point)
 view.addEventListener('pointerdown', e => { point(e); if (e.button) { taps |= DASH; keys |= DASH } else { keys |= FIRE; taps |= FIRE } wake(); view.focus() })
 addEventListener('pointerup', e => { keys &= ~(e.button ? DASH : FIRE) })
 addEventListener('contextmenu', e => e.preventDefault())
-const typing = () => el('github').open
+const typing = () => dialog.open
 addEventListener('keydown', e => {
   if (typing() || e.ctrlKey || e.metaKey || e.altKey) return
   wake()
@@ -79,8 +86,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) rest(
 function rest() { if (scene() === RUN) taps |= BACK }
 
 /** Lets the controller tremble. */
-function tremble(strong, long) {
-  if (!pad || !blood.app_loud(game, 2)) return
+function tremble(strong: number, long: number) {
+  if (!pad || game === null || !blood.app_loud(game, 2)) return
   for (const p of navigator.getGamepads?.() ?? []) p?.vibrationActuator?.playEffect?.('dual-rumble', { duration: long, strongMagnitude: strong, weakMagnitude: Math.min(strong * 1.4, 1) }).catch(() => {})
 }
 
@@ -88,7 +95,7 @@ function controller() {
   let held = 0
   for (const p of navigator.getGamepads?.() ?? []) {
     if (!p?.connected || p.mapping !== 'standard') continue
-    const b = i => p.buttons[i]?.pressed, [x, y, u, v] = p.axes
+    const b = (i: number) => p.buttons[i]?.pressed, [x, y, u, v] = p.axes
     if (x < -.35 || b(14)) held |= LEFT; if (x > .35 || b(15)) held |= RIGHT
     if (y < -.35 || b(12)) held |= UP; if (y > .35 || b(13)) held |= DOWN
     const far = Math.hypot(u, v)
@@ -106,63 +113,61 @@ function controller() {
 // The game
 // --------
 
-/** What the game can do: game/web.blood. @type {any} */
-let blood
-let game = null, picture
-const text = s => new TextEncoder().encode(s)
-const room = bytes => Number(blood.blood_alloc(bytes || 1, 16)) >>> 0
+let blood: Game
+let game: bigint | null = null, picture = 0
+const text = (s: string) => new TextEncoder().encode(s)
+const room = (bytes: number) => Number(blood.blood_alloc(bytes || 1, 16)) >>> 0
 /** Calls `f` with the place and length of every one of `parts`. */
-function lend(parts, f) {
+function lend<T>(parts: Uint8Array[], f: (...at: number[]) => T) {
   const at = parts.map(p => { const a = room(p.length); new Uint8Array(blood.memory.buffer, a, p.length).set(p); return a })
   const out = f(...parts.flatMap((p, i) => [at[i], p.length]))
   parts.forEach((p, i) => blood.blood_free(at[i], p.length || 1))
   return out
 }
-async function gunzip(b64) {
+async function gunzip(b64: string) {
   const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
 }
-/** @type {WebAssembly.Module} */
-let code
+let code: WebAssembly.Module | undefined
 async function boot() {
   code ??= await WebAssembly.compile(await gunzip(WASM))
   // Unpacked now, so that load() never has to wait: nothing can happen in the middle of it.
   await Promise.all(PROJECTS.map(async p => { if (typeof p.data === 'string') p.data = await gunzip(p.data) }))
-  blood = (await WebAssembly.instantiate(code, {})).exports
+  blood = (await WebAssembly.instantiate(code, {})).exports as unknown as Game
   blood.__wasm_call_ctors?.()
   picture = room(PW * PH * 4)
-  game = blood.app_open(PW, PH, BigInt(Date.now()))
-  for (const p of PROJECTS) lend([text(p.name), text(p.note ?? '')], (a, n, b, m) => blood.app_offer(game, a, n, b, m))
+  const mine = game = blood.app_open(PW, PH, BigInt(Date.now()))
+  for (const p of PROJECTS) lend([text(p.name), text(p.note ?? '')], (a, n, b, m) => blood.app_offer(mine, a, n, b, m))
   // Whoever asked their computer for less motion gets a game that doesn't shake, until they say so.
   const kept = store.get('save') ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'shake 0\n' : null)
-  if (kept) lend([text(kept)], (a, n) => blood.app_restore(game, a, n))
+  if (kept) lend([text(kept)], (a, n) => blood.app_restore(mine, a, n))
 }
 /** Goes to a project, at once. Returns how many floors it has. */
-function load(i) {
+function load(i: number) {
   const p = PROJECTS[i]
-  try { return lend([p.data, text(p.name)], (a, n, b, m) => blood.app_load(game, a, n, b, m)) } catch (e) {
+  try { return lend([p.data as Uint8Array, text(p.name)], (a, n, b, m) => blood.app_load(game!, a, n, b, m)) } catch (e) {
     if (p.from) PROJECTS.splice(i, 1)
     crash(e)
     throw new Sorry('That project is too much for this game.')
   }
 }
 function save() {
-  const n = blood.app_save(game, 0, 0), at = room(n)
-  blood.app_save(game, at, n)
+  const n = blood.app_save(game!, 0, 0), at = room(n)
+  blood.app_save(game!, at, n)
   store.set('save', new TextDecoder().decode(new Uint8Array(blood.memory.buffer, at, n)))
   blood.blood_free(at, n || 1)
   settle()
 }
-function answer(ask) {
+function answer(ask: number) {
   if ((ask & 255) === ASK_LOAD) { point_to(PROJECTS[ask >>> 8]); load(ask >>> 8) }
-  if (ask === ASK_FOLDER) el('folder').click()
-  if (ask === ASK_GITHUB) { const d = el('github'), link = el('repo'); d.returnValue = ''; d.showModal(); link.value ||= store.get('repo') ?? ''; link.select() }
+  if (ask === ASK_FOLDER) folder.click()
+  if (ask === ASK_GITHUB) { dialog.returnValue = ''; dialog.showModal(); link.value ||= store.get('repo') ?? ''; link.select() }
   if (ask === ASK_SAVE) save()
   if (ask === ASK_FULL) document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(() => toast('this browser does not do full screen here'))
 }
 
-let last = 0, broken = 0, shown = null
-function frame(now) {
+let last = 0, broken = 0, shown: ImageData | null = null
+function frame(now: number) {
   requestAnimationFrame(frame)
   if (game === null) return
   // Menus don't need more than thirty pictures a second.
@@ -182,7 +187,7 @@ function frame(now) {
   } catch (e) { crash(e) }
 }
 /** If the game itself falls over, start it again with everything it remembers. */
-async function crash(e) {
+async function crash(e: unknown) {
   console.error(e)
   game = null
   if (++broken > 3) { toast('Something is broken in here. Please reload the page.', 1e6); return }
@@ -193,13 +198,14 @@ async function crash(e) {
 // Sound
 // -----
 
-let audio = null, master, music, effects, dull, muted = store.get('muted') === '1'
-const played = [], LOUD = { [SHOOT]: .5, [HIT]: .7, [COIN]: .8, [SPIT]: .55, [LASER]: .6, [MOVE]: .7 }
+let audio: AudioContext | null = null, master: GainNode, music: GainNode, effects: GainNode, dull: BiquadFilterNode
+let muted = store.get('muted') === '1'
+const played: number[] = [], LOUD: Record<number, number> = { [SHOOT]: .5, [HIT]: .7, [COIN]: .8, [SPIT]: .55, [LASER]: .6, [MOVE]: .7 }
 // What has a melody is never out of tune, and what happens at the side of the room is heard from there.
 const MELODY = PICK | HEAL | LOST | WON | MOVE | PRESS | DENY, ASIDE_YOU = HIT | POP | BREAK | TINK | BLAST | SPIT | WARP | LAND
 function wake() {
   if (!audio && blood && !muted) {
-    audio = new AudioContext()
+    const a = audio = new AudioContext()
     master = audio.createGain(); music = audio.createGain(); effects = audio.createGain(); dull = audio.createBiquadFilter()
     dull.type = 'lowpass'; dull.frequency.value = 16000
     const hold = audio.createDynamicsCompressor(); hold.threshold.value = -14; hold.ratio.value = 5; hold.release.value = .18
@@ -207,9 +213,9 @@ function wake() {
     // Everything is played in the same cellar.
     const echo = audio.createConvolver()
     Promise.all([0, 1].map(side => order({ what: 'echo', side }))).then(ears => {
-      const k = RATE / audio.sampleRate, walls = audio.createBuffer(2, Math.floor(ears[0].length / k), audio.sampleRate)
+      const k = RATE / a.sampleRate, walls = a.createBuffer(2, Math.floor(ears[0].length / k), a.sampleRate)
       // An echo has to have the rate of everything else.
-      ears.forEach((from, side) => { const to = walls.getChannelData(side); for (let i = 0; i < to.length; i++) { const x = i * k, a = Math.floor(x); to[i] = from[a] + (x - a) * ((from[a + 1] ?? 0) - from[a]) } })
+      ears.forEach((from, side) => { const to = walls.getChannelData(side); for (let i = 0; i < to.length; i++) { const x = i * k, at = Math.floor(x); to[i] = from[at] + (x - at) * ((from[at + 1] ?? 0) - from[at]) } })
       echo.buffer = walls
     })
     const wet = audio.createGain(), wetter = audio.createGain(); wet.gain.value = .16; wetter.gain.value = .22
@@ -224,22 +230,25 @@ function settle() {
   if (on && audio.state === 'suspended') audio.resume()
   if (!on && audio.state === 'running') audio.suspend()
   const t = audio.currentTime
-  music.gain.setTargetAtTime((blood.app_loud(game, 0) / 10) ** 1.6 * 1.1, t, .05); effects.gain.setTargetAtTime((blood.app_loud(game, 1) / 10) ** 1.6 * 1.2, t, .05)
+  music.gain.setTargetAtTime((blood.app_loud(game!, 0) / 10) ** 1.6 * 1.1, t, .05); effects.gain.setTargetAtTime((blood.app_loud(game!, 1) / 10) ** 1.6 * 1.2, t, .05)
   master.gain.setTargetAtTime(muted ? 0 : 1, t, .03)
 }
-function mute(on) { muted = on; store.set('muted', on ? '1' : '0'); toast(on ? 'sound off (M)' : 'sound on (M)', 1200); if (!on) wake(); settle() }
+function mute(on: boolean) { muted = on; store.set('muted', on ? '1' : '0'); toast(on ? 'sound off (M)' : 'sound on (M)', 1200); if (!on) wake(); settle() }
+
+/** Something to write: a sound, the echo for one ear, or a layer of a song. */
+type Job = { what: 'sound', i: number } | { what: 'echo', side: number } | { what: 'song', song: number, layer: number }
 
 // Sounds and songs are written by a second copy of the game that has nothing else to do, so that the picture never waits for them.
-function write(b, j) {
-  const make = (n, f) => { const at = Number(b.blood_alloc(n * 4, 16)) >>> 0; new Float32Array(b.memory.buffer, at, n).fill(0); f(at, n); const out = new Float32Array(b.memory.buffer, at, n).slice(); b.blood_free(at, n * 4); return out }
+function write(b: Game, j: Job): Float32Array<ArrayBuffer> {
+  const make = (n: number, f: (at: number, n: number) => void) => { const at = Number(b.blood_alloc(n * 4, 16)) >>> 0; new Float32Array(b.memory.buffer, at, n).fill(0); f(at, n); const out = new Float32Array(b.memory.buffer, at, n).slice(); b.blood_free(at, n * 4); return out }
   if (j.what === 'sound') return make(b.app_sound(j.i, 0, 0), (at, n) => b.app_sound(j.i, at, n))
   if (j.what === 'echo') return make(b.app_echo(j.side, 0, 0), (at, n) => b.app_echo(j.side, at, n))
   return make(b.app_round(j.song), (at, n) => { for (let bar = 0; bar < 16; bar++) b.app_music(j.song, j.layer, bar, at, n) })
 }
 /** The same without the second copy, for where that isn't possible. Silence is better than nothing at all. */
-function write_here(j) { try { return write(blood, j) } catch (e) { console.error(e); return new Float32Array(RATE) } }
-let band = null, orders = 0
-const waiting = new Map()
+function write_here(j: Job) { try { return write(blood, j) } catch (e) { console.error(e); return new Float32Array(RATE) } }
+let band: Worker | null = null, orders = 0
+const waiting = new Map<number, { j: Job, done: (out: Float32Array<ArrayBuffer>) => void }>()
 function hire() {
   const alone = () => { band = null; for (const w of waiting.values()) w.done(write_here(w.j)); waiting.clear() }
   try {
@@ -257,38 +266,38 @@ function hire() {
     band.postMessage({ code })
   } catch { band = null }
 }
-const order = j => new Promise(done => {
+const order = (j: Job) => new Promise<Float32Array<ArrayBuffer>>(done => {
   if (!band) { setTimeout(() => done(write_here(j))); return }
   const id = ++orders
   waiting.set(id, { j, done }); band.postMessage({ ...j, id })
 })
 
-const heard = [], made = []
+const heard: (Float32Array<ArrayBuffer> | null)[] = [], made: AudioBuffer[] = []
 /** A sound, or nothing if it isn't written yet. */
-function noise(i) {
-  if (!made[i] && heard[i]) { made[i] = audio.createBuffer(1, heard[i].length, RATE); made[i].copyToChannel(heard[i], 0); heard[i] = null }
+function noise(i: number) {
+  if (!made[i] && heard[i]) { made[i] = audio!.createBuffer(1, heard[i]!.length, RATE); made[i].copyToChannel(heard[i], 0); heard[i] = null }
   return made[i]
 }
 
-const songs = []
-let playing = null
-function want(song) {
+const songs: AudioBuffer[][] = []
+let playing: { song: number, all: GainNode, from: AudioBufferSourceNode[], layers: AudioParam[] } | null = null
+function want(song: number) {
   if (songs[song]) return
-  const s = songs[song] = []
+  const s: AudioBuffer[] = songs[song] = []
   // The menus' song, the one that plays and the next one are kept.
   songs.forEach((q, i) => { if (q && i !== song && i !== playing?.song && i !== 0) delete songs[i] })
   Promise.all(Array.from({ length: song ? 3 : 1 }, (_, layer) => order({ what: 'song', song, layer }))).then(all => {
-    for (const x of all) { const b = audio.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); s.push(b) }
+    for (const x of all) { const b = audio!.createBuffer(1, x.length, RATE); b.copyToChannel(x, 0); s.push(b) }
   })
 }
-function tune(cues) {
-  const song = cues >>> 30, t = audio.currentTime
+function tune(cues: number) {
+  const song = cues >>> 30, t = audio!.currentTime
   want(song)
   if (playing?.song !== song && songs[song].length === (song ? 3 : 1)) {
     if (playing) { const p = playing; p.all.gain.setTargetAtTime(0, t, .35); setTimeout(() => p.from.forEach(f => f.stop()), 2500) }
-    const all = audio.createGain(); all.gain.value = 0; all.gain.setTargetAtTime(1, t + .05, .4); all.connect(music)
-    const layers = [], from = songs[song].map((b, i) => {
-      const f = audio.createBufferSource(), g = audio.createGain()
+    const all = audio!.createGain(); all.gain.value = 0; all.gain.setTargetAtTime(1, t + .05, .4); all.connect(music)
+    const layers: AudioParam[] = [], from = songs[song].map((b, i) => {
+      const f = audio!.createBufferSource(), g = audio!.createGain()
       f.buffer = b; f.loop = true; g.gain.value = i ? 0 : 1; f.connect(g).connect(all); f.start(t + .05); layers.push(g.gain)
       return f
     })
@@ -301,27 +310,27 @@ function tune(cues) {
   dull.frequency.setTargetAtTime(paused ? 420 : faint ? 900 : 16000, t, .15)
 }
 /** The cellar between the notes: air that never quite stands still, a drip somewhere, and your heart when it is the last one. */
-let air = null, drop = 0, beat = 0
-function place(cues, now) {
-  const t = audio.currentTime, playing = scene() === RUN, fight = cues & BATTLE, faint = cues & FAINT
+let air: GainNode | null = null, drop = 0, beat = 0
+function place(cues: number, now: number) {
+  const t = audio!.currentTime, playing = scene() === RUN, fight = cues & BATTLE, faint = cues & FAINT
   if (!air && noise(AIR)) {
-    air = audio.createGain(); air.gain.value = 0
-    const from = audio.createBufferSource(); from.buffer = made[AIR]; from.loop = true; from.connect(air).connect(effects); from.start()
+    air = audio!.createGain(); air.gain.value = 0
+    const from = audio!.createBufferSource(); from.buffer = made[AIR]; from.loop = true; from.connect(air).connect(effects); from.start()
   }
   air?.gain.setTargetAtTime(fight ? .07 : playing ? .32 : .2, t, .8)
   if (now > drop) { if (drop && !fight) play(DRIP, .8 + Math.random() * .6, .16 + Math.random() * .2, Math.random() * 1.6 - .8); drop = now + 2500 + Math.random() * 8000 }
   if (faint && playing && now > beat) { play(HEART, 1, .9, 0); beat = now + 920 }
 }
-function play(i, rate, loud, side) {
+function play(i: number, rate: number, loud: number, side: number) {
   if (!noise(i)) return
-  const from = audio.createBufferSource(), g = audio.createGain(), p = audio.createStereoPanner()
+  const from = audio!.createBufferSource(), g = audio!.createGain(), p = audio!.createStereoPanner()
   from.buffer = noise(i); from.playbackRate.value = rate; g.gain.value = loud; p.pan.value = side
   from.connect(g).connect(p).connect(effects); from.start()
 }
 
 let coins = 0
-function hear(cues, now) {
-  if (audio?.state !== 'running') return
+function hear(cues: number, now: number) {
+  if (audio?.state !== 'running' || game === null) return
   tune(cues); place(cues, now)
   const side = Math.max(-1, Math.min(1, (blood.app_tone(game, 0) - W / 2) / (W / 2))) * .6
   for (let i = 0; i < HEART; i++) {
@@ -342,6 +351,7 @@ function hear(cues, now) {
 
 function copy() {
   view.toBlob(async b => {
+    if (!b) return
     try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); toast('picture copied') }
     catch { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'codebasement.png'; a.click(); toast('picture saved') }
   })
@@ -350,14 +360,16 @@ function copy() {
 // Your own code
 // -------------
 
+/** Pairs of a path and a file. */
+type Dropped = [string, File][]
 /** Counts what somebody asked for. Only the last thing counts. */
 let wishes = 0
 /** The address of the page says which GitHub project it is, so that it can be sent to somebody: codebasement.html#owner/name */
-const point_to = p => history.replaceState(null, '', p?.at ? '#' + trail(p.at) : location.pathname + location.search)
+const point_to = (p?: Project) => history.replaceState(null, '', p?.at ? '#' + trail(p.at) : location.pathname + location.search)
 const under_way = () => game === null || [STORY, RUN, OVER, WAITING].includes(scene())
 
 /** Goes down into files that were just read. `mine` is the wish that this was, `from` says where they are from, `at` where on GitHub that is. */
-async function explore(files, mine, name, from, at) {
+async function explore(files: Files, mine: number, name: string, from: string, at?: Place) {
   const all = bundle(files)
   if (!all.files) { toast('There is no code in there that I can read.', 5000); return }
   // Nobody loses a run because a download is done.
@@ -375,19 +387,19 @@ async function explore(files, mine, name, from, at) {
   toast(floors ? `${name}: ${all.files} files, ready` : 'I found files, but no functions that could fight back.', floors ? 2600 : 5000)
   view.focus()
 }
-async function local(read, name) {
+async function local(read: () => Dropped | Promise<Dropped>, name: string) {
   const mine = ++wishes
   toast('reading your code', 60000)
   try {
-    const out = []
+    const out: Files = []
     for (const [path, file] of await read()) if (wanted(path) && file.size < LARGEST) out.push([path, await file.text()])
     await explore(out, mine, name, `${name} (folder)`)
   } catch (e) { if (mine === wishes) oops(e, 'I could not read that folder.') }
 }
-el('folder').onchange = e => {
-  const files = [...e.target.files]
-  if (files.length) local(() => files.map(f => [f.webkitRelativePath.split('/').slice(1).join('/'), f]), files[0].webkitRelativePath.split('/')[0])
-  e.target.value = ''
+folder.onchange = () => {
+  const files = [...folder.files ?? []]
+  if (files.length) local(() => files.map((f): [string, File] => [f.webkitRelativePath.split('/').slice(1).join('/'), f]), files[0].webkitRelativePath.split('/')[0])
+  folder.value = ''
 }
 let over = 0
 addEventListener('dragenter', e => { e.preventDefault(); over++; el('drop').hidden = false })
@@ -395,18 +407,18 @@ addEventListener('dragleave', () => { if (--over <= 0) { over = 0; el('drop').hi
 addEventListener('dragover', e => e.preventDefault())
 addEventListener('drop', e => {
   e.preventDefault(); over = 0; el('drop').hidden = true
-  const tops = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean)
+  const tops = [...e.dataTransfer?.items ?? []].map(i => i.webkitGetAsEntry?.()).filter(t => !!t)
   if (tops.length) local(() => walk(tops), tops[0].name)
 })
 /** All files in what was dropped, as `[path, file]`. */
-async function walk(tops) {
-  const found = []
-  async function visit(entry, path) {
-    if (entry.isFile) { found.push([path, await new Promise((y, n) => entry.file(y, n))]); return }
+async function walk(tops: FileSystemEntry[]) {
+  const found: Dropped = []
+  async function visit(entry: FileSystemEntry, path: string) {
+    if (entry.isFile) { found.push([path, await new Promise<File>((y, n) => (entry as FileSystemFileEntry).file(y, n))]); return }
     if (path && !open_to(entry.name)) return
-    const reader = entry.createReader()
+    const reader = (entry as FileSystemDirectoryEntry).createReader()
     for (;;) {
-      const some = await new Promise((y, n) => reader.readEntries(y, n))
+      const some = await new Promise<FileSystemEntry[]>((y, n) => reader.readEntries(y, n))
       if (!some.length) return
       for (const s of some) await visit(s, path ? path + '/' + s.name : s.name)
     }
@@ -418,7 +430,7 @@ async function walk(tops) {
 // Somebody else's code
 // --------------------
 
-function follow(s) {
+function follow(s: string) {
   const to = lead(s)
   if (!to) { toast('That should look like github.com/owner/name.', 4000); return }
   store.set('repo', s.trim())
@@ -427,7 +439,7 @@ function follow(s) {
     .then(files => { if (files) return explore(files, mine, to.name, `${to.owner}/${to.name}`, to) })
     .catch(e => { if (mine === wishes) oops(e, 'GitHub did not answer.') })
 }
-el('github').addEventListener('close', () => { view.focus(); if (el('github').returnValue === 'go') follow(el('repo').value) })
+dialog.addEventListener('close', () => { view.focus(); if (dialog.returnValue === 'go') follow(link.value) })
 // A link that is pasted anywhere outside a run is meant for the game.
 addEventListener('paste', e => {
   const s = e.clipboardData?.getData('text') ?? ''
@@ -437,7 +449,7 @@ const read_address = () => { const s = location.hash.slice(1); if (lead(s)) foll
 addEventListener('hashchange', read_address)
 
 /** The code of a public project as `[path, text]`, or nothing if somebody wants something else by now. */
-async function fetch_all(to, mine) {
+async function fetch_all(to: Place, mine: number) {
   const { owner, name, branch, folder } = to, ref = encodeURIComponent(branch)
   toast('asking GitHub', 60000)
   const r = await fetch(`https://api.github.com/repos/${owner}/${name}/git/trees/${ref}?recursive=1`).catch(() => { throw new Sorry('I can\'t reach GitHub. Are you online?') })
@@ -446,7 +458,7 @@ async function fetch_all(to, mine) {
   if (!r.ok) throw new Sorry('GitHub did not answer.')
   const list = choose((await r.json()).tree, folder)
   if (!list.length) throw new Sorry('There is no code in there that I can read.')
-  const out = []
+  const out: Files = []
   let next = 0, done = 0
   await Promise.all(Array.from({ length: 12 }, async () => {
     while (next < list.length && mine === wishes) {

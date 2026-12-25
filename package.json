@@ -1,0 +1,19 @@
+{
+  "name": "codebasement",
+  "description": "A roguelike generated from a codebase, written in Blood",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "./build.sh",
+    "check": "./check.sh",
+    "test": "node --test web/*.test.ts",
+    "browsers": "node web/browsers.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "playwright": "1.66.1",
+    "typescript": "7.1.2"
+  }
+}

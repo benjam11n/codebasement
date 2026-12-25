@@ -2,6 +2,7 @@
 /codebasement
 /codebasement.html
 web/game.wasm
+web/build/
 .blood/
 
 node_modules/

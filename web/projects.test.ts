@@ -1,9 +1,10 @@
-// node --test web/*.test.mjs
+// node --test web/*.test.ts
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 
-const source = readFileSync(new URL('projects.js', import.meta.url), 'utf8')
+const source = stripTypeScriptTypes(readFileSync(new URL('projects.ts', import.meta.url), 'utf8'))
 const { wanted, bundle, lead, trail, choose, MOST_FETCHED } = new Function(source + '\nreturn { wanted, bundle, lead, trail, choose, MOST_FETCHED }')()
 
 test('only code that somebody wrote', () => {
@@ -14,7 +15,7 @@ test('only code that somebody wrote', () => {
 })
 
 test('links', () => {
-  const at = (owner, name, branch = 'HEAD', folder = '') => ({ owner, name, branch, folder })
+  const at = (owner: string, name: string, branch = 'HEAD', folder = '') => ({ owner, name, branch, folder })
   assert.deepEqual(lead('owner/name'), at('owner', 'name'))
   assert.deepEqual(lead(' https://github.com/a/b.git '), at('a', 'b'))
   assert.deepEqual(lead('github.com/a/b/tree/main/x/y/'), at('a', 'b', 'main', 'x/y'))
@@ -30,9 +31,9 @@ test('an address leads back to where it came from', () => {
 })
 
 test('the project itself comes before its tests', () => {
-  const blob = (path, size = 10) => ({ type: 'blob', path, size })
+  const blob = (path: string, size = 10) => ({ type: 'blob', path, size })
   const tree = [blob('test/a.ts'), blob('src/deep/b.ts'), blob('src/c.ts'), blob('src/d.ts', 99), blob('src/huge.ts', 1e6), blob('README.md'), { type: 'tree', path: 'src' }]
-  assert.deepEqual(choose(tree, '').map(f => f.path), ['src/d.ts', 'src/c.ts', 'src/deep/b.ts', 'test/a.ts'])
-  assert.deepEqual(choose(tree, 'src/deep').map(f => f.path), ['src/deep/b.ts'])
+  assert.deepEqual(choose(tree, '').map((f: { path: string }) => f.path), ['src/d.ts', 'src/c.ts', 'src/deep/b.ts', 'test/a.ts'])
+  assert.deepEqual(choose(tree, 'src/deep').map((f: { path: string }) => f.path), ['src/deep/b.ts'])
   assert.equal(choose(Array.from({ length: 999 }, (_, i) => blob(`s/${i}.ts`)), '').length, MOST_FETCHED)
 })

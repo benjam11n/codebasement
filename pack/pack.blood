@@ -2,9 +2,9 @@
 namespace pack
 
 const PAGE: str = "web/index.html"
-const SCRIPTS: [str; 2] = ["web/projects.js", "web/page.js"]
+const SCRIPTS: [str; 2] = ["web/build/projects.js", "web/build/page.js"]
 const GAME: str = "web/game.wasm"
-// web/projects.js has the same rules for what is opened in the page; web/border.test.mjs compares them.
+// web/projects.ts has the same rules for what is opened in the page; web/border.test.ts compares them.
 const CODE: [str; 28] = [
     ".blood", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php",
     ".vue", ".svelte", ".zig", ".lua", ".dart", ".scala", ".ex",

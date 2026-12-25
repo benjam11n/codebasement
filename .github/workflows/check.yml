@@ -15,6 +15,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: npm
+      - run: npm ci
       - name: Blood 0.0.19 and wasm-ld
         env:
           FILE: blood-0.0.19-linux-x86_64.tar.gz
@@ -29,7 +31,7 @@ jobs:
           mkdir "$RUNNER_TEMP/blood" && tar xzf "$FILE" -C "$RUNNER_TEMP/blood" && rm "$FILE"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - name: Browsers
-        run: npm install --no-save playwright@1.66.1 && npx playwright install --with-deps chromium firefox webkit
+        run: npx playwright install --with-deps chromium firefox webkit
       - run: ./check.sh browsers
       - uses: actions/upload-artifact@v7
         with:

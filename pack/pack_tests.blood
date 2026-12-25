@@ -2,7 +2,7 @@
 namespace pack
 
 test "only code that somebody wrote" {
-    // The same names as in web/projects.test.mjs.
+    // The same names as in web/projects.test.ts.
     for name in ["a.ts", "x.blood", "Main.PY", "a.go"] { assert wanted(name, false) }
     for name in ["a.d.ts", "a.min.js", "a_pb2.py", ".hidden.ts", "a.png"] { assert !wanted(name, false) }
     for name in ["src", "outer"] { assert wanted(name, true) }

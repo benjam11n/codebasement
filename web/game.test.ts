@@ -2,18 +2,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { built, code } from './fake_browser.mjs'
+import { built, code } from './fake_browser.ts'
 
-const PW = 480, PH = 270, UP = 32, LEFT = 1, FIRE = 8, ENTER = 1024, bytes = s => typeof s === 'string' ? new TextEncoder().encode(s) : s
-const wasm = built && new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url)))
-const check = (name, f) => test(name, { skip: !built && 'web/game.wasm is missing: run ./build.sh' }, f)
+const PW = 480, PH = 270, UP = 32, LEFT = 1, FIRE = 8, ENTER = 1024, bytes = (s: string | Uint8Array) => typeof s === 'string' ? new TextEncoder().encode(s) : s
+const load = () => new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url)))
+let wasm: WebAssembly.Module | undefined
+const check = (name: string, f: () => void) => test(name, { skip: !built && 'not built yet: run ./build.sh' }, f)
 
 /** A game with a picture to draw into. */
 function start(seed = 1n) {
-  const b = new WebAssembly.Instance(wasm, {}).exports
+  const b = new WebAssembly.Instance(wasm ??= load(), {}).exports as unknown as Game & Probe
   b.__wasm_call_ctors?.()
-  const room = n => Number(b.blood_alloc(n || 1, 16)) >>> 0, picture = room(PW * PH * 4), game = b.app_open(PW, PH, seed)
-  const lend = (parts, f) => {
+  const room = (n: number) => Number(b.blood_alloc(n || 1, 16)) >>> 0, picture = room(PW * PH * 4), game = b.app_open(PW, PH, seed)
+  const lend = <T>(parts: Uint8Array[], f: (...at: number[]) => T) => {
     const at = parts.map(p => { const a = room(p.length); new Uint8Array(b.memory.buffer, a, p.length).set(p); return a })
     const out = f(...parts.flatMap((p, i) => [at[i], p.length]))
     parts.forEach((p, i) => b.blood_free(at[i], p.length || 1))
@@ -21,18 +22,18 @@ function start(seed = 1n) {
   }
   return {
     b, game,
-    load: (data, name = 'it') => lend([bytes(data), bytes(name)], (...x) => b.app_load(game, ...x)),
-    restore: s => lend([bytes(s)], (...x) => b.app_restore(game, ...x)),
+    load: (data: string | Uint8Array, name = 'it') => lend([bytes(data), bytes(name)], (a, n, c, m) => b.app_load(game, a, n, c, m)),
+    restore: (s: string | Uint8Array) => lend([bytes(s)], (a, n) => b.app_restore(game, a, n)),
     save() { const n = b.app_save(game, 0, 0), at = room(n); b.app_save(game, at, n); const s = Buffer.from(new Uint8Array(b.memory.buffer, at, n)).toString(); b.blood_free(at, n || 1); return s },
     frame: (keys = 0, dt = 1 / 60, x = 720, y = 405) => b.app_frame(game, dt, keys, x, y, picture, PW * PH),
     colours: () => new Set(new Uint32Array(b.memory.buffer, picture, PW * PH)).size,
     seen: () => new Uint8Array(b.memory.buffer, picture, PW * PH * 4).slice(),
-    samples(n, f) { const at = room(n * 4); new Float32Array(b.memory.buffer, at, n).fill(0); f(at, n); const out = new Float32Array(b.memory.buffer, at, n).slice(); b.blood_free(at, n * 4); return out },
+    samples(n: number, f: (at: number, n: number) => void) { const at = room(n * 4); new Float32Array(b.memory.buffer, at, n).fill(0); f(at, n); const out = new Float32Array(b.memory.buffer, at, n).slice(); b.blood_free(at, n * 4); return out },
   }
 }
-const files = all => Object.entries(all).map(([path, s]) => `\x01${path}\n${s}`).join('')
+const files = (all: Record<string, string>) => Object.entries(all).map(([path, s]) => `\x01${path}\n${s}`).join('')
 /** Loads and plays a little of whatever it is. */
-function play(data, name) {
+function play(data: string | Uint8Array, name?: string) {
   const g = start(), floors = g.load(data, name)
   for (let i = 0; i < 40; i++) g.frame(i % 3 ? 0 : ENTER)
   g.b.app_watch(g.game, 1n, 0, 1, 1)
@@ -40,10 +41,10 @@ function play(data, name) {
   return { g, floors }
 }
 /** The highest value, the loudness, and whether all of it is a number. */
-function listen(x) { let top = 0, sum = 0; for (const v of x) { top = Math.max(top, Math.abs(v)); sum += v * v } return { top, loud: Math.sqrt(sum / x.length), fine: x.every(Number.isFinite) } }
+function listen(x: Float32Array) { let top = 0, sum = 0; for (const v of x) { top = Math.max(top, Math.abs(v)); sum += v * v } return { top, loud: Math.sqrt(sum / x.length), fine: x.every(Number.isFinite) } }
 
 check('nothing that somebody could open stops it', () => {
-  const odd = {
+  const odd: Record<string, string | Uint8Array> & { nothing: string } = {
     nothing: '', 'no path': 'function a() {}', 'only a path': '\x01a.ts', 'empty file': files({ 'a.ts': '' }),
     'not text': Uint8Array.from({ length: 40000 }, (_, i) => i * 7919 >> 3), 'half a letter': Uint8Array.of(1, 97, 46, 116, 115, 10, 0xe2, 0x82, 10, 0xf0),
     'one long line': files({ 'a.js': 'function a(){' + 'if(x){y()}'.repeat(40000) + '}' }),
@@ -103,7 +104,7 @@ check('every sound can be heard, does not clip hard and ends quietly', () => {
   const g = start(), all = new Set()
   for (let i = 0; i < 30; i++) {
     const x = g.samples(g.b.app_sound(i, 0, 0), (at, n) => g.b.app_sound(i, at, n)), { top, loud, fine } = listen(x)
-    assert.ok(fine && top <= 1 && loud > .03 && Math.abs(x.at(-1)) < .01, `sound ${i}: ${top} ${loud} ${x.at(-1)}`)
+    assert.ok(fine && top <= 1 && loud > .03 && Math.abs(x.at(-1)!) < .01, `sound ${i}: ${top} ${loud} ${x.at(-1)}`)
     assert.ok(x.length < 32000 * 10, `sound ${i} is long`)
     all.add(`${x.length} ${top} ${loud}`)
   }

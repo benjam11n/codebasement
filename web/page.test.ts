@@ -1,24 +1,25 @@
 // The page's script with the real game in it. Needs web/game.wasm, which ./build.sh makes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { built, open, code, file, github, sleep } from './fake_browser.mjs'
+import { built, open, code, file, github, sleep } from './fake_browser.ts'
 
+type Page = Awaited<ReturnType<typeof open>>
 const PLAN = 6, TITLE = 0, screen = 'blood.app_state(game, 11)'
-const check = (name, f) => test(name, { skip: !built && 'web/game.wasm is missing: run ./build.sh' }, f)
+const check = (name: string, f: () => Promise<void>) => test(name, { skip: !built && 'not built yet: run ./build.sh' }, f)
 /** Into a run, past the story. */
-async function go_down(p) {
+async function go_down(p: Page) {
   await p.run('load(0)')
   await p.press('Enter')
   if (p.run('scene() === STORY')) { await p.tick(40); await p.press('Enter') }
   await p.until('scene() === RUN')
 }
-async function give_up(p) {
+async function give_up(p: Page) {
   if (p.run('scene() === RUN')) await p.press('Escape')
   for (let i = 0; i < 4; i++) await p.press('KeyS')
   await p.press('Enter'); await p.press('Enter')
 }
 /** Opens a folder as if somebody had dropped it. */
-const drop = (p, name, files) => { p.run('globalThis').given = files; return p.run(`local(() => given, '${name}')`) }
+const drop = (p: Page, name: string, files: [string, unknown][]) => { p.run('globalThis').given = files; return p.run(`local(() => given, '${name}')`) }
 
 check('it opens with nothing but the title', async () => {
   const p = await open()
@@ -102,7 +103,11 @@ check('GitHub: a project, a folder in it, and an address to pass on', async () =
 })
 
 check('GitHub: it says what is wrong', async () => {
-  for (const [web, says] of [[github({}), /no public project/], [github({ 'a/b': 403 }), /too many questions/], [github({ 'a/b': 500 }), /did not answer/], [undefined, /online/], [github({ 'a/b': { 'README.md': 'x' } }), /no code/]]) {
+  const answers: [ReturnType<typeof github> | undefined, RegExp][] = [
+    [github({}), /no public project/], [github({ 'a/b': 403 }), /too many questions/], [github({ 'a/b': 500 }), /did not answer/],
+    [undefined, /online/], [github({ 'a/b': { 'README.md': 'x' } }), /no code/],
+  ]
+  for (const [web, says] of answers) {
     const p = await open({ web })
     p.run("follow('a/b')"); await sleep(10)
     assert.match(p.says(), says)
@@ -198,7 +203,7 @@ check('settings are still there after a reload', async () => {
 })
 
 check('sounds are written, with a second copy of the game or without one', async () => {
-  const broken = class { postMessage(m) { if (m.id) setTimeout(() => this.onmessage({ data: { failed: true } })) } }
+  const broken = class { onmessage(_: unknown) {} postMessage(m: { id?: number }) { if (m.id) setTimeout(() => this.onmessage({ data: { failed: true } })) } }
   for (const Worker of [undefined, broken]) {
     const p = await open({ Worker })
     await p.until('heard.filter(Boolean).length + made.filter(Boolean).length === SOUNDS')
@@ -208,13 +213,13 @@ check('sounds are written, with a second copy of the game or without one', async
 })
 
 check('menus are drawn half as often as a run', async () => {
-  const p = await open()
-  p.run('globalThis').drawn = 0
+  const p = await open(), count: { drawn: number } = p.run('globalThis')
+  count.drawn = 0
   p.run('{ const f = blood.app_frame; blood = { ...blood, app_frame: (...a) => { globalThis.drawn++; return f(...a) } } }')
   await p.tick(60)
-  assert.ok(globalThis.drawn >= 28 && globalThis.drawn <= 32, `${globalThis.drawn}`)
-  await go_down(p); globalThis.drawn = 0; await p.tick(60)
-  assert.equal(globalThis.drawn, 60)
+  assert.ok(count.drawn >= 28 && count.drawn <= 32, `${count.drawn}`)
+  await go_down(p); count.drawn = 0; await p.tick(60)
+  assert.equal(count.drawn, 60)
 })
 
 check('nothing is left behind, however often somebody plays and loads', async () => {
