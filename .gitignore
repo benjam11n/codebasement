@@ -5,6 +5,7 @@ web/game.wasm
 .blood/
 
 node_modules/
+.wrangler/
 .DS_Store
 # Large, and nothing links to them.
 media/*.mp4
