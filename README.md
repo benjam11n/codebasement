@@ -12,15 +12,15 @@ To link to a repo, add it to the address: `https://codebasement.pages.dev/#sindr
 
 ## Controls
 
-| Key | Action |
-| --- | --- |
-| WASD | Move |
-| Mouse or arrow keys | Shoot |
-| Space | Dash |
-| E | Use command |
-| Tab | Map |
-| Esc | Pause |
-| M | Mute |
+| Key                 | Action      |
+| ------------------- | ----------- |
+| WASD                | Move        |
+| Mouse or arrow keys | Shoot       |
+| Space               | Dash        |
+| E                   | Use command |
+| Tab                 | Map         |
+| Esc                 | Pause       |
+| M                   | Mute        |
 
 ## Development
 
