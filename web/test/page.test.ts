@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { built, open, code, file, github, sleep } from './fake_browser.ts'
 
 type Page = Awaited<ReturnType<typeof open>>
-/** The current menu, from game/probe.blood. */
+/** The current menu, from game/page/test_exports.blood. */
 const MENU = 'blood.app_menu(game)'
 const TITLE = 0
 const SETTINGS = 3

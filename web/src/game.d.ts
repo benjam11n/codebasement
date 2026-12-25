@@ -1,5 +1,5 @@
 /**
- * The wasm exports in game/web.blood. `handle` is the value app_open returns. Buffers are passed as an
+ * The wasm exports in game/page/exports.blood. `handle` is the value app_open returns. Buffers are passed as an
  * address and a length, and functions that fill a buffer return the size they need.
  */
 interface Game {
@@ -23,7 +23,7 @@ interface Game {
   app_music(song: number, layer: number, bar: number, out: number, length: number): void
 }
 
-/** Exports used only by tests: game/probe.blood. */
+/** Exports used only by tests: game/page/test_exports.blood. */
 interface Probe {
   app_autoplay(handle: bigint, seed: bigint, hero: number, level: number, novice: number): void
   app_menu(handle: bigint): number

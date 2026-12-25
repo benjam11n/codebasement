@@ -1,13 +1,13 @@
 // Calls the built wasm directly, the way web/src/page.ts does. Needs web/build/game.wasm, which ./build.sh makes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { built, code } from './fake_browser.ts'
 
 const WIDTH = 480
 const HEIGHT = 270
 const PIXELS = WIDTH * HEIGHT
-// Input bits from game/input.blood.
+// Input bits from game/page/shared_values.blood.
 const LEFT = 1
 const FIRE = 8
 const UP = 32
@@ -134,7 +134,7 @@ check('malformed projects load without crashing', () => {
 
 check('a project truncated at any point still loads', () => {
   const dir = new URL('../../game/', import.meta.url)
-  const files = readdirSync(dir).filter(name => /^(beast|menu|tale)\.blood$/.test(name))
+  const files = ['monsters/monsters.blood', 'draw/menus.blood', 'draw/story.blood']
   const data = bytes(bundle(Object.fromEntries(files.map(name => [name, readFileSync(new URL(name, dir), 'utf8')]))))
   for (let i = 1; i < 60; i++) {
     const g = start()

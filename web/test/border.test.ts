@@ -16,7 +16,7 @@ const matches = (text: string, pattern: RegExp): Record<string, string> =>
 
 test('key, sound and request flags match the game', () => {
   const game = matches(
-    read('../../game/input.blood') + read('../../game/app.blood'),
+    read('../../game/page/shared_values.blood') + read('../../game/app.blood'),
     /^pub const ([A-Z_]+): u32 = (\d+)$/gm,
   )
   const shared = page.slice(page.indexOf('// Bit flags shared with'), page.indexOf('// End of shared values.'))
@@ -48,8 +48,8 @@ test('the page only calls functions the wasm exports', { skip: !built && 'not bu
   ).exports as unknown as Game
   const called = new Set([...page.matchAll(/\bb(?:lood)?\.(app_\w+)/g)].map(m => m[1]))
   for (const name of called) assert.equal(typeof exports[name as keyof Game], 'function', name)
-  // Every export in web.blood is used by the page.
-  for (const [, name] of read('../../game/web.blood').matchAll(/@export\("(\w+)"\)/g))
+  // Every export in exports.blood is used by the page.
+  for (const [, name] of read('../../game/page/exports.blood').matchAll(/@export\("(\w+)"\)/g))
     assert.ok(called.has(name), `nothing calls ${name}`)
   const sounds = Number(page.match(/SOUNDS = (\d+)/)![1])
   assert.ok(exports.app_sound(sounds - 1, 0, 0) > 0)
