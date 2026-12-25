@@ -36,10 +36,10 @@ for (const type of [chromium, firefox, webkit].filter(t => !chosen.length || cho
 
   // The worker renders every sound.
   await until('worker !== null && soundData.filter(Boolean).length === SOUNDS')
-  const colours = await page.evaluate<number>(
-    'new Set(new Uint32Array(frameCtx.getImageData(0, 0, PW, PH).data.buffer)).size',
-  )
-  assert.ok(colours > 40, `${name}: blank canvas`)
+  // A slow machine may not have drawn the first picture yet.
+  await until('new Set(new Uint32Array(frameCtx.getImageData(0, 0, PW, PH).data.buffer)).size > 40').catch(() => {
+    assert.fail(`${name}: blank canvas`)
+  })
 
   // Open a sample project, skip the story, and let the bot play.
   await page.evaluate('handleAsk(ASK_LOAD | 1 << 8)')
