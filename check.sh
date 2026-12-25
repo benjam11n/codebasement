@@ -1,25 +1,31 @@
 #!/bin/sh
-# Everything that has to be true before anybody else gets to see a change. It stops at the first thing that isn't.
-#   ./check.sh             about a minute; needs what build.sh needs, and Node 24
-#   ./check.sh browsers    also plays the page in Chrome, Firefox and Safari's engine; web/browsers.ts says what that needs
+# Runs every check CI runs, stopping at the first failure.
+#   ./check.sh             needs what build.sh needs
+#   ./check.sh browsers    also runs web/browsers.ts in Chromium, Firefox and WebKit
 set -e
 cd "$(dirname "$0")"
 BLOOD="${BLOOD:-blood}"
 step() { printf '\n== %s\n' "$1"; }
 
-step "the game: types, and who owns what"
+step "Blood: type check"
 "$BLOOD" check
-step "the game: what looks wrong, and what nothing uses"
+step "Blood: lint and dead code"
 "$BLOOD" lint --json | grep -q '"warnings":0,' || { "$BLOOD" lint; exit 1; }
 "$BLOOD" lint --dead | grep '^total: 0 dead'
-step "the game: tests"
+step "Blood: lines at most 120 characters"
+if LC_ALL=C.UTF-8 grep -nE '^.{121,}' game/*.blood pack/*.blood; then exit 1; fi
+step "Blood: tests"
 "$BLOOD" test
-step "the page and its tests: types"
+step "TypeScript: types and formatting"
 npx tsc -p web --noEmit
 npx tsc
-step "building"
+npx prettier --check .
+step "Build"
 ./build.sh
-step "the page and the built game: tests"
+step "Node tests"
 node --test web/*.test.ts
-if [ "$1" = browsers ]; then step "the finished page in real browsers"; node web/browsers.ts; fi
-printf '\nAll fine.\n'
+if [ "$1" = browsers ]; then
+  step "Browsers"
+  node web/browsers.ts
+fi
+printf '\nAll checks passed.\n'

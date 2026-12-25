@@ -6,7 +6,7 @@ on:
   pull_request:
 permissions:
   contents: read
-# A newer push replaces an older run, so an old build is never deployed over a new one.
+# A newer push cancels the older run, so an old build is never deployed over a new one.
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -21,12 +21,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Blood 0.0.19 and wasm-ld
+      - name: Install Blood 0.0.19 and wasm-ld
         env:
           FILE: blood-0.0.19-linux-x86_64.tar.gz
           SUM: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
         run: |
-          # WebAssembly from Blood 0.0.19 needs Clang 19 or later; the usual one here is 18.
+          # Blood 0.0.19 needs Clang 19 or later for WebAssembly; the runner image ships 18.
           sudo apt-get update && sudo apt-get install -y clang-19 lld-19
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
           echo BLOOD_CC=/usr/lib/llvm-19/bin/clang >> "$GITHUB_ENV"
@@ -34,7 +34,7 @@ jobs:
           echo "$SUM  $FILE" | sha256sum -c
           mkdir "$RUNNER_TEMP/blood" && tar xzf "$FILE" -C "$RUNNER_TEMP/blood" && rm "$FILE"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
-      - name: Browsers
+      - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
       - run: ./check.sh browsers
       - uses: actions/upload-artifact@v7
@@ -63,9 +63,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          WRANGLER_SEND_METRICS: "false"
+          WRANGLER_SEND_METRICS: 'false'
         run: npx --yes wrangler@4.177.0 pages deploy site --project-name codebasement --branch main --commit-hash "$GITHUB_SHA"
-      - name: The live page is the one that was tested
+      - name: Check that the live page matches the build
         run: |
           for _ in $(seq 30); do
             curl -fsS https://codebasement.pages.dev/ | cmp -s - site/index.html && exit 0
