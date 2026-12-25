@@ -6,7 +6,7 @@ pub struct Dice { s: u64 }
 
 pub fn Dice.new(seed: u64) -> Dice { Dice { s: std.rand.splitmix_mix(seed) } }
 
-/// From 0 up to 1.
+/// A number in [0, 1).
 pub fn Dice.roll(mut d: Dice) -> f32 {
     d.s = std.rand.splitmix_mix(d.s)
     ((d.s >> 40) & 0xffff).to_f32() / 65536.0
@@ -14,10 +14,10 @@ pub fn Dice.roll(mut d: Dice) -> f32 {
 
 pub fn Dice.between(mut d: Dice, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * d.roll() }
 
-/// From 0 up to `n`, which must not be 0.
+/// An integer in [0, n). `n` must not be 0.
 pub fn Dice.pick(mut d: Dice, n: u64) -> u64 { std.num.min((d.roll() * n.to_f32()).to_u64(), n - 1) }
 
-/// Eased from 0 to 1 as `x` goes from `a` to `b`.
+/// Smoothstep from 0 to 1 as `x` goes from `a` to `b`.
 pub fn ease(a: f32, b: f32, x: f32) -> f32 {
     let t = std.f32.clamp((x - a) / (b - a), 0.0, 1.0)
     t * t * (3.0 - 2.0 * t)
@@ -25,10 +25,10 @@ pub fn ease(a: f32, b: f32, x: f32) -> f32 {
 
 pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
-/// Moves `now` towards `goal`, at `rate` per second, the same at any frame rate.
+/// Moves `now` towards `goal` exponentially at `rate` per second, independent of frame rate.
 pub fn chase(now: f32, goal: f32, rate: f32, dt: f32) -> f32 { goal + (now - goal) * std.f32.exp(-rate * dt) }
 
-/// Takes one out; the last one takes its place.
+/// Removes element `i` by swapping in the last element.
 pub fn pluck<T: std.Copy + std.Clone>(mut v: Vec<T>, i: u64) -> T {
     let x: T = v[i].clone()
     let last = v.len() - 1
@@ -37,7 +37,7 @@ pub fn pluck<T: std.Copy + std.Clone>(mut v: Vec<T>, i: u64) -> T {
     x
 }
 
-/// The shorter way round from one angle to another.
+/// The signed shortest angle from `from` to `to`.
 pub fn turn_to(from: f32, to: f32) -> f32 {
     let off = to - from
     while off > 3.14159 { off -= 6.2831853 }

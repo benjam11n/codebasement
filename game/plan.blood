@@ -1,8 +1,8 @@
-/// A codebase as a dungeon. A floor is a folder, or a layer of files if there are too few folders. A room
-/// is a file, a door is a place where one file uses another, and what lives in a room are its functions.
+/// Turns a codebase into floors. A floor is a folder, or a layer of files when there are too few folders.
+/// A room is a file, a door is where one file uses another, and the monsters are its functions.
 namespace codebasement
 
-/// Things in a room stand on a grid.
+/// Room grid size.
 pub const ACROSS: i32 = 19
 pub const DOWNWARD: i32 = 9
 pub const MID_X: f32 = 720.0
@@ -13,40 +13,40 @@ pub const GAP: f32 = 36.0
 @derive(Copy, Eq)
 pub enum Role { Start, Fight, Legacy, Treasure, Shop, Secret, Boss }
 
-/// A pile of code you can't walk or shoot through. `row` is the line of the file it shows.
+/// A rock: a block of code that stops movement and shots. `row` is the file line it shows.
 @derive(Copy)
 pub struct Rock { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub row: u64 }
 
-/// Something in the code that can blow up. `word` is its place in `BOOM`, `lit` how long it has been burning.
+/// An explosive word in the code. `word` is its index in `BOOM`, `lit` how long it has been burning.
 @derive(Copy)
 pub struct Barrel { pub x: f32, pub y: f32, pub word: u64, pub hp: f32, pub lit: f32 }
 
 pub struct Chamber {
     pub file: u64
-    /// The functions `first..last` are the ones that can live here. A long file has several rooms.
+    /// The range of functions that can spawn here. Long files have several rooms.
     pub first: u64
     pub last: u64
     pub part: u64
     pub role: Role
     pub gx: i32
     pub gy: i32
-    /// Half its size inside the walls.
+    /// Half its inner width.
     pub hw: f32
     pub hh: f32
     pub rocks: Vec<Rock>
     pub barrels: Vec<Barrel>
-    /// The functions that wait here, in this run.
+    /// The functions that spawn here in this run.
     pub picks: Vec<u64>
-    /// Rooms next to it: up, right, down, left, as a number plus 1.
+    /// Neighbouring rooms (up, right, down, left), plus 1. 0 means none.
     pub ways: [u64; 4]
-    /// The function a door is there for, plus 1.
+    /// The function a door stands for, plus 1.
     pub whys: [u64; 4]
-    /// How many more shots a hidden door takes. 0 for one that isn't hidden.
+    /// Shots left to open a hidden door. 0 if it isn't hidden.
     pub cracks: [u64; 4]
-    /// What lies about.
+    /// Items in the room.
     pub gifts: Vec<Gift>
     pub done: bool
-    /// You have been here, or you know of it.
+    /// Visited or revealed.
     pub known: bool
     pub seen: bool
 }
@@ -56,14 +56,14 @@ pub struct Floor {
     pub sub: str
     pub chambers: Vec<Chamber>
     pub boss: u64
-    /// How many files there are in this folder.
+    /// The number of files in the folder.
     pub files: u64
 }
 
-/// What to call it: its folder, or else what is in it.
+/// The floor's display name: its folder, or else its contents.
 pub fn Floor.title(f: Floor) -> str { if f.name.len() > 0 { f.name.clone() } else { f.sub.clone() } }
 
-/// Part of a file: enough functions for one room.
+/// A chunk of a file: enough functions for one room.
 @derive(Copy)
 priv struct Part { file: u64, first: u64, last: u64, part: u64, rich: u64 }
 
@@ -75,17 +75,19 @@ pub fn folder(path: str) -> str {
     path[0..at].clone()
 }
 
-/// A path without its folders.
+/// The file name of a path.
 pub fn leaf(path: str) -> str {
     let at: u64 = 0
     for i in 0..path.len() { if path.byte(i) == '/' { at = i + 1 } }
     path[at..path.len()].clone()
 }
 
-/// Whether a function can be a monster.
-pub fn Survey.lively(s: Survey, b: u64) -> bool { s.blocks[b].kind == Kind.Call && s.blocks[b].lines() >= 3 && s.blocks[b].name.len() >= 2 }
+/// Whether a function can become a monster.
+pub fn Survey.lively(s: Survey, b: u64) -> bool {
+    s.blocks[b].kind == Kind.Call && s.blocks[b].lines() >= 3 && s.blocks[b].name.len() >= 2
+}
 
-/// Cuts all files into parts of up to a dozen functions.
+/// Splits all files into chunks of up to a dozen functions.
 priv fn Survey.parts(s: Survey) -> Vec<Part> {
     let out: Vec<Part> = []
     for f in 0..s.files.len() {
@@ -98,7 +100,8 @@ priv fn Survey.parts(s: Survey) -> Vec<Part> {
             let a = live.len() * k / n
             let b = live.len() * (k + 1) / n
             out.push(Part {
-                file: f, first: if k == 0 { s.files[f].first } else { live[a] }, last: if k + 1 == n { s.files[f].last } else { live[b] }
+                file: f, first: if k == 0 { s.files[f].first } else { live[a] },
+                last: if k + 1 == n { s.files[f].last } else { live[b] }
                 part: if n > 1 { k + 1 } else { 0 }, rich: b - a
             })
         }
@@ -106,7 +109,7 @@ priv fn Survey.parts(s: Survey) -> Vec<Part> {
     out
 }
 
-/// How many steps every file is from where the program starts.
+/// Each file's distance in imports from the entry point.
 priv fn Survey.depths(s: Survey) -> Vec<u64> {
     let far: Vec<u64> = Vec.filled(s.files.len(), 99u64)
     let .Some(entry) = s.entry else { return far }
@@ -125,7 +128,7 @@ priv fn Survey.depths(s: Survey) -> Vec<u64> {
     far
 }
 
-/// Folders with something to fight in. A small one goes into the folder around it.
+/// Folders with enough to fight. Small folders merge into their parent.
 priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
     let out: Vec<Group> = []
     for p in parts {
@@ -136,7 +139,7 @@ priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
         out[at].parts.push(p)
     }
     loop {
-        // The smallest of the deepest first.
+        // Smallest of the deepest first.
         let least = out.len()
         for i in 0..out.len() {
             if out[i].parts.len() >= 6 || out[i].name.len() == 0 { continue }
@@ -152,7 +155,7 @@ priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
         out.retain { g => !g.parts.is_empty() }
     }
     if out.len() > 1 {
-        // What is left at the top goes to the biggest, if it is too little for a floor.
+        // Leftovers at the top go to the largest group, if too few for a floor.
         let top = out.len()
         for i in 0..out.len() { if out[i].name.len() == 0 && out[i].parts.len() < 6 { top = i } }
         if top < out.len() {
@@ -166,12 +169,14 @@ priv fn Survey.groups(s: Survey, move parts: Vec<Part>) -> Vec<Group> {
     out
 }
 
-/// The longest function of some parts that isn't taken.
+/// The longest function in the chunks that is not taken yet.
 priv fn Survey.longest_in(s: Survey, parts: [Part], taken: [bool]) -> Option<u64> {
     let best: Option<u64> = .None
     let long: u64 = 0
     for p in parts {
-        for b in p.first..p.last { if s.lively(b) && !taken[b] && s.blocks[b].lines() > long { long = s.blocks[b].lines(); best = .Some(b) } }
+        for b in p.first..p.last {
+            if s.lively(b) && !taken[b] && s.blocks[b].lines() > long { long = s.blocks[b].lines(); best = .Some(b) }
+        }
     }
     best
 }
@@ -181,8 +186,8 @@ priv fn Group.holds(g: Group, b: u64) -> bool {
     false
 }
 
-/// The floors of a run, one below the other. The longest function of the project waits at the bottom.
-/// Rooms and doors follow the code; which parts of a big project you get to see is up to luck.
+/// The floors of a run, top to bottom. The project's longest function is the final boss. Rooms and doors
+/// follow the code; in a big project, which parts are picked is random.
 pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
     let parts = s.parts()
     if parts.is_empty() { return [] }
@@ -193,26 +198,33 @@ pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
     let all = s.groups(move parts)
     let chosen: Vec<Group> = []
     if all.len() >= n {
-        // The one with the longest function comes last, the others by chance, big ones more often.
+        // The group with the longest function comes last, the others at random, weighted by size.
         for i in 0..all.len() { if all[i].holds(end) { let last = all.len() - 1; all.swap(i, last); break } }
         let bottom = all.try_pop() ?? Group { name: "", parts: [], layer: 0, of: 1 }
         while chosen.len() + 1 < n {
             let best: u64 = 0
             let top: f32 = -1.0
-            for i in 0..all.len() { let v = dice.roll() * std.f32.sqrt(all[i].parts.len().to_f32() + 1.0); if v > top { top = v; best = i } }
+            for i in 0..all.len() {
+                let v = dice.roll() * std.f32.sqrt(all[i].parts.len().to_f32() + 1.0)
+                if v > top { top = v; best = i }
+            }
             let last = all.len() - 1
             all.swap(best, last)
             if all.try_pop() is .Some(g) { chosen.push(move g) }
         }
-        // From the surface down.
-        chosen.sort_by_key { g => { let sum: u64 = 0; for p in g.parts { sum += far[p.file] }; sum * 100 / g.parts.len() } }
+        // Top floor first.
+        chosen.sort_by_key {
+            g => { let sum: u64 = 0; for p in g.parts { sum += far[p.file] }; sum * 100 / g.parts.len() }
+        }
         chosen.push(move bottom)
     } else {
-        // Too few folders: cut the biggest into layers, by how far they are from the start.
+        // Too few folders: split the largest into layers by distance from the entry point.
         chosen = move all
         while chosen.len() < n {
             let big: u64 = 0
-            for i in 0..chosen.len() { if chosen[i].parts.len() / chosen[i].of > chosen[big].parts.len() / chosen[big].of { big = i } }
+            for i in 0..chosen.len() {
+                if chosen[i].parts.len() / chosen[i].of > chosen[big].parts.len() / chosen[big].of { big = i }
+            }
             chosen[big].of += 1
             let sum: u64 = 0
             for g in chosen { sum += g.of }
@@ -224,7 +236,9 @@ pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
             for k in 0..g.of {
                 let some: Vec<Part> = []
                 for i in g.parts.len() * k / g.of..g.parts.len() * (k + 1) / g.of { some.push(g.parts[i]) }
-                cut.push(Group { name: g.name.clone(), parts: move some, layer: if g.of > 1 { k + 1 } else { 0 }, of: g.of })
+                cut.push(
+                    Group { name: g.name.clone(), parts: move some, layer: if g.of > 1 { k + 1 } else { 0 }, of: g.of }
+                )
             }
         }
         for i in 0..cut.len() { if cut[i].holds(end) { let last = cut.len() - 1; cut.swap(i, last); break } }
@@ -241,7 +255,7 @@ pub fn plan(s: Survey, level: Level, mut dice: Dice) -> Vec<Floor> {
     out
 }
 
-/// Which two files use each other, and through which function: the pair as a number, and the function plus 1.
+/// Which pairs of files use each other, and through which function: the pair as one number, the function plus 1.
 priv fn Survey.web(s: Survey) -> Map<u64, u64> {
     let out: Map<u64, u64> = Map.new()
     let n = s.files.len()
@@ -254,29 +268,51 @@ priv fn Survey.web(s: Survey) -> Map<u64, u64> {
     out
 }
 
-/// Makes one floor. `depth` is how many floors are above it, of `count` in all.
-priv fn Floor.dig(s: Survey, g: Group, boss: u64, depth: u64, count: u64, level: Level, mut taken: Vec<bool>, mut dice: Dice) -> Floor {
+/// Builds one floor. `depth` is the number of floors above it, out of `count`.
+priv fn Floor.dig(
+    s: Survey, g: Group, boss: u64, depth: u64, count: u64, level: Level, mut taken: Vec<bool>, mut dice: Dice
+) -> Floor {
     let parts = g.parts.clone()
     let files: Vec<u64> = []
     for p in parts { if !files.contains(p.file) { files.push(p.file) } }
-    let sub = if g.layer == 0 { "" } else if g.layer == 1 { "where it starts" } else if g.layer < g.of { "what that uses" } else { "what all rests on" }
+    let sub = if g.layer == 0 {
+        ""
+    } else if g.layer == 1 {
+        "where it starts"
+    } else if g.layer < g.of {
+        "what that uses"
+    } else {
+        "what all rests on"
+    }
     let floor = Floor { name: g.name.clone(), sub, chambers: [], boss, files: files.len() }
     let web = s.web()
 
-    // Where you come in: the file that starts things, or that most others use.
+    // The entry room: the entry file, or the most imported one.
     let entry: u64 = 0
     let best: u64 = 0
     for i in 0..parts.len() {
         let name = stem(s.files[parts[i].file].path)
-        let v = 1 + s.files[parts[i].file].users * 2 + if name == "main" || name == "index" || name == "app" || name == "App" || name == "cli" { 1000 } else { 0 }
+        let v = 1 + s.files[
+            parts[i].file
+        ].users * 2 + if name == "main" || name == "index" || name == "app" || name == "App" || name == "cli" {
+            1000
+        } else {
+            0
+        }
         if v > best && parts[i].part < 2 { best = v; entry = i }
     }
     floor.add(s, parts[entry], .Start)
     if parts.len() > 1 { let _ = pluck(mut parts, entry) }
 
-    // Files to fight in, the ones with most going on more often. One that nothing uses is a secret.
+    // Rooms are picked weighted by activity. A file nothing uses becomes a secret room.
     let hidden: Option<Part> = .None
-    for i in 0..parts.len() { if s.files[parts[i].file].users == 0 && parts[i].part == 0 && parts.len() > 6 && dice.roll() < 0.5 { hidden = .Some(parts[i]); let _ = pluck(mut parts, i); break } }
+    for i in 0..parts.len() {
+        if s.files[parts[i].file].users == 0 && parts[i].part == 0 && parts.len() > 6 && dice.roll() < 0.5 {
+            hidden = .Some(parts[i])
+            let _ = pluck(mut parts, i)
+            break
+        }
+    }
     let want: u64 = if depth == 0 { 5 } else { 6 }
     let fights: Vec<Part> = []
     let pool = parts.clone()
@@ -284,7 +320,7 @@ priv fn Floor.dig(s: Survey, g: Group, boss: u64, depth: u64, count: u64, level:
         let top: f32 = -1.0
         let at: u64 = 0
         for i in 0..pool.len() {
-            // Rather one that has something to do with a room that is there already.
+            // Prefer files related to rooms already placed.
             let near: f32 = 1.0
             for c in floor.chambers { if web.contains(c.file * s.files.len() + pool[i].file) { near = 1.8 } }
             for c in fights { if web.contains(c.file * s.files.len() + pool[i].file) { near = 1.8 } }
@@ -293,18 +329,24 @@ priv fn Floor.dig(s: Survey, g: Group, boss: u64, depth: u64, count: u64, level:
         }
         fights.push(pluck(mut pool, at))
     }
-    // A small project shows the same file more than once.
+    // Small projects repeat files.
     let i: u64 = 0
     while fights.len() < 4 { fights.push(if parts.is_empty() { g.parts[0] } else { parts[i % parts.len()] }); i += 1 }
-    // The room with the most to fight in is the one with a prize.
+    // The room with the most monsters holds a prize.
     let worst: u64 = 0
     for k in 0..fights.len() { if fights[k].rich > fights[worst].rich { worst = k } }
     let last = fights.len() - 1
     fights.swap(worst, last)
 
-    for k in 0..fights.len() { floor.add(s, fights[k], if k == last { Role.Legacy } else { Role.Fight }); floor.settle(s, web, mut dice) }
+    for k in 0..fights.len() {
+        floor.add(s, fights[k], if k == last { Role.Legacy } else { Role.Fight })
+        floor.settle(s, web, mut dice)
+    }
     for r in [Role.Treasure, Role.Shop] { floor.add(s, g.parts[entry], r); floor.settle(s, web, mut dice) }
-    let lair = Part { file: s.blocks[boss].file, first: s.files[s.blocks[boss].file].first, last: s.files[s.blocks[boss].file].last, part: 0, rich: 1 }
+    let lair = Part {
+        file: s.blocks[boss].file, first: s.files[s.blocks[boss].file].first, last: s.files[s.blocks[boss].file].last,
+        part: 0, rich: 1
+    }
     floor.add(s, lair, .Boss)
     floor.settle(s, web, mut dice)
     if hidden is .Some(p) { floor.add(s, p, .Secret); floor.settle(s, web, mut dice) }
@@ -314,8 +356,10 @@ priv fn Floor.dig(s: Survey, g: Group, boss: u64, depth: u64, count: u64, level:
         let role = floor.chambers[k].role
         if role != Role.Fight && role != Role.Legacy { continue }
         let steps = floor.steps(k).to_f32()
-        let danger = ([26.0f32, 38.0, 49.0][depth] + std.f32.min(steps, 4.0) * 1.5) * level.danger() * (if role == Role.Legacy { 1.35 } else { 1.0 })
-        // A run of one or two floors goes up faster.
+        let danger = (
+            [26.0f32, 38.0, 49.0][depth] + std.f32.min(steps, 4.0) * 1.5
+        ) * level.danger() * (if role == Role.Legacy { 1.35 } else { 1.0 })
+        // Short runs of one or two floors get harder faster.
         if count < 3 { danger += 4.0 * depth.to_f32() }
         floor.people(s, g.parts, k, danger, mut taken, mut dice)
         floor.furnish(s, k, mut dice)
@@ -324,39 +368,44 @@ priv fn Floor.dig(s: Survey, g: Group, boss: u64, depth: u64, count: u64, level:
 }
 
 priv fn Floor.add(mut f: Floor, s: Survey, p: Part, role: Role) {
-    // As big as this part of the file is long.
+    // Room size grows with the length of its chunk of the file.
     let n = if p.last > p.first { s.blocks[p.last - 1].to - s.blocks[p.first].from } else { 0 }
     let (hw, hh) = match role {
-        .Start => (486.0f32, 234.0f32), .Treasure | .Secret => (330.0f32, 186.0f32), .Shop => (390.0f32, 186.0f32), .Boss => (594.0f32, 285.0f32)
-        _ => (if n < 120 { (438.0f32, 228.0f32) } else if n < 320 { (516.0f32, 255.0f32) } else { (594.0f32, 276.0f32) })
+        .Start => (486.0f32, 234.0f32), .Treasure | .Secret => (330.0f32, 186.0f32), .Shop => (390.0f32, 186.0f32),
+        .Boss => (594.0f32, 285.0f32)
+        _ => (
+            if n < 120 { (438.0f32, 228.0f32) } else if n < 320 { (516.0f32, 255.0f32) } else { (594.0f32, 276.0f32) }
+        )
     }
     f.chambers.push(Chamber {
-        file: p.file, first: p.first, last: p.last, part: p.part, role, gx: 0, gy: 0, hw, hh, rocks: [], barrels: [], picks: [], ways: [0, 0, 0, 0], whys: [0, 0, 0, 0]
-        cracks: [0, 0, 0, 0], gifts: [], done: role != Role.Fight && role != Role.Legacy && role != Role.Boss, known: role == Role.Start, seen: role == Role.Start
+        file: p.file, first: p.first, last: p.last, part: p.part, role, gx: 0, gy: 0, hw, hh, rocks: [], barrels: [],
+        picks: [], ways: [0, 0, 0, 0], whys: [0, 0, 0, 0]
+        cracks: [0, 0, 0, 0], gifts: [], done: role != Role.Fight && role != Role.Legacy && role != Role.Boss,
+        known: role == Role.Start, seen: role == Role.Start
     })
 }
 
-/// Which way a door leads: up, right, down, left.
+/// Door directions: up, right, down, left.
 pub const WAY: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)]
 
-/// What to call it where there is little room: the last folder of its path.
+/// A short name for tight spaces: the last part of the path.
 pub fn last_of(path: str) -> str {
     let parts: Vec<str> = []
     for p in path.split("/") { if p.len() > 0 { parts.push(p.clone()) } }
     if parts.is_empty() { "top folder" } else { parts[parts.len() - 1].clone() }
 }
 
-/// The room at a place, plus 1.
+/// The room at a grid position, plus 1. 0 means none.
 pub fn Floor.at(f: Floor, x: i32, y: i32) -> u64 {
     for i in 0..f.chambers.len() { if f.chambers[i].gx == x && f.chambers[i].gy == y { return i + 1 } }
     0
 }
 
-/// Finds a place for the last room, next to one that has to do with it.
+/// Places the newest room next to a related room.
 priv fn Floor.settle(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice) {
     let me = f.chambers.len() - 1
     let role = f.chambers[me].role
-    // Out of the way while it has no place.
+    // Off the grid until it has a position.
     f.chambers[me].gx = 99
     let top: f32 = -1.0e9
     let from: u64 = 0
@@ -389,7 +438,7 @@ priv fn Floor.settle(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice
     if role == Role.Secret { f.chambers[from].cracks[way] = 5; f.chambers[me].cracks[(way + 2) % 4] = 5 }
 }
 
-/// The function through which two rooms have to do with each other, plus 1.
+/// The function that links two rooms, plus 1.
 priv fn Floor.why(f: Floor, s: Survey, web: Map<u64, u64>, a: u64, b: u64) -> u64 {
     if f.chambers[b].role == Role.Treasure || f.chambers[b].role == Role.Shop { return 0 }
     web.lookup(f.chambers[a].file * s.files.len() + f.chambers[b].file) ?? 0
@@ -402,10 +451,12 @@ priv fn Floor.open(mut f: Floor, a: u64, w: u64, b: u64, why: u64) {
     f.chambers[b].whys[(w + 2) % 4] = why
 }
 
-/// Rooms that happen to lie side by side get a door if one uses the other.
+/// Adds a door between adjacent rooms when one file uses the other.
 priv fn Floor.shortcuts(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: Dice) {
     for a in 0..f.chambers.len() {
-        if f.chambers[a].role != Role.Start && f.chambers[a].role != Role.Fight && f.chambers[a].role != Role.Legacy { continue }
+        if f.chambers[a].role != Role.Start && f.chambers[a].role != Role.Fight && f.chambers[a].role != Role.Legacy {
+            continue
+        }
         for w in 1..3u64 {
             let b = f.at(f.chambers[a].gx + WAY[w].0, f.chambers[a].gy + WAY[w].1)
             if b == 0 || f.chambers[a].ways[w] != 0 { continue }
@@ -417,7 +468,7 @@ priv fn Floor.shortcuts(mut f: Floor, s: Survey, web: Map<u64, u64>, mut dice: D
     }
 }
 
-/// How many doors there are between the start and a room.
+/// The number of doors between the start and a room.
 pub fn Floor.steps(f: Floor, room: u64) -> u64 {
     let far: Vec<u64> = Vec.filled(f.chambers.len(), 99u64)
     let todo: Vec<u64> = [0u64]
@@ -432,20 +483,35 @@ pub fn Floor.steps(f: Floor, room: u64) -> u64 {
     99
 }
 
-/// Chooses who lives in a room: different kinds first, until it is dangerous enough.
-priv fn Floor.people(mut f: Floor, s: Survey, parts: [Part], room: u64, budget: f32, mut taken: Vec<bool>, mut dice: Dice) {
+/// Picks a room's monsters: varied kinds first, until the room is dangerous enough.
+priv fn Floor.people(
+    mut f: Floor, s: Survey, parts: [Part], room: u64, budget: f32, mut taken: Vec<bool>, mut dice: Dice
+) {
     let spent: f32 = 0.0
     let kinds: Vec<Breed> = []
-    // From its own part of the file, then what that uses, then the rest of the folder, and in need anybody twice.
+    // From its own chunk of the file, then what that chunk calls, then the rest of the folder, and repeats if needed.
     for pass in 0..4u64 {
         let pool: Vec<u64> = []
         let a = f.chambers[room].first
         let z = f.chambers[room].last
         let few = f.chambers[room].picks.len() < 3 && spent < budget * 0.7
         if pass == 0 { for b in a..z { if s.lively(b) && !taken[b] { pool.push(b) } } }
-        else if pass == 1 && few { for l in s.links { if l.block >= a && l.block < z && s.lively(l.target) && !taken[l.target] && !pool.contains(l.target) { pool.push(l.target) } } }
-        else if pass == 2 && few { for p in parts { for b in p.first..p.last { if s.lively(b) && !taken[b] { pool.push(b) } } } }
-        else if pass == 3 && f.chambers[room].picks.len() < 2 { for b in a..z { if s.lively(b) && b != f.boss { pool.push(b) } }; if pool.len() < 2 { for p in parts { for b in p.first..p.last { if s.lively(b) && b != f.boss { pool.push(b) } } } } }
+        else if pass == 1 && few {
+            for l in s.links {
+                if l.block >= a && l.block < z && s.lively(l.target) && !taken[l.target] && !pool.contains(l.target) {
+                    pool.push(l.target)
+                }
+            }
+        }
+        else if pass == 2 && few {
+            for p in parts { for b in p.first..p.last { if s.lively(b) && !taken[b] { pool.push(b) } } }
+        }
+        else if pass == 3 && f.chambers[room].picks.len() < 2 {
+            for b in a..z { if s.lively(b) && b != f.boss { pool.push(b) } }
+            if pool.len() < 2 {
+                for p in parts { for b in p.first..p.last { if s.lively(b) && b != f.boss { pool.push(b) } } }
+            }
+        }
         while !pool.is_empty() && f.chambers[room].picks.len() < 11 && spent < budget - 2.0 {
             let best: u64 = 0
             let top: f32 = -1.0e9
@@ -468,29 +534,88 @@ priv fn Floor.people(mut f: Floor, s: Survey, parts: [Part], room: u64, budget: 
     if f.chambers[room].picks.is_empty() { f.chambers[room].picks.push(f.boss) }
 }
 
-/// Where rocks (#) and things that blow up (o) go, on a grid of 19 by 9. The first ones are for flat
-/// code, the last ones for code with a lot inside a lot.
+/// Rock (#) and barrel (o) layouts on a 19 by 9 grid. Earlier ones suit flat code, later ones deeply
+/// nested code.
 const PLACES: [[str; 9]; 14] = [
-    ["...................", "...................", "....o.........o....", "...................", "...................", "...................", "....o.........o....", "...................", "..................."]
-    ["...................", "...................", "....##.......##....", "...................", ".......o...o.......", "...................", "....##.......##....", "...................", "..................."]
-    ["...................", "..o.............o..", "...................", "......#.....#......", "...................", "......#.....#......", "...................", "..o.............o..", "..................."]
-    ["o.................o", "...................", "......##...##......", "...................", "...................", "...................", "......##...##......", "...................", "o.................o"]
-    ["...................", "..##...........##..", "..#o...........o#..", "...................", "...................", "...................", "..#o...........o#..", "..##...........##..", "..................."]
-    ["...................", "...#.....#.....#...", "...................", ".......o...o.......", "...#.....#.....#...", ".......o...o.......", "...................", "...#.....#.....#...", "..................."]
-    ["o..................", "....####...........", "...................", "...........o.......", "...................", ".......o...........", "...................", "...........####....", "..................o"]
-    ["...................", ".##..##.....##..##.", "...................", "....o.........o....", "...................", "....o.........o....", "...................", ".##..##.....##..##.", "..................."]
-    ["...................", "..####.......####..", "..#o...........o#..", "..#.............#..", "...................", "..#.............#..", "..#o...........o#..", "..####.......####..", "..................."]
-    ["##...............##", "...................", "....#..#...#..#....", "...o...........o...", "....#..#...#..#....", "...o...........o...", "....#..#...#..#....", "...................", "##...............##"]
-    ["...................", ".###...........###.", ".#o....#...#....o#.", ".......#...#.......", "...................", ".......#...#.......", ".#o....#...#....o#.", ".###...........###.", "..................."]
-    ["o.................o", "...##.#.....#.##...", "...#...........#...", ".......#...#.......", "...o...........o...", ".......#...#.......", "...#...........#...", "...##.#.....#.##...", "o.................o"]
-    ["...................", ".#.##.##...##.##.#.", ".#.o...........o.#.", ".#......#.#......#.", "...................", ".#......#.#......#.", ".#.o...........o.#.", ".#.##.##...##.##.#.", "..................."]
-    ["###.............###", "#o...............o#", "....###.....###....", "....#.........#....", "...................", "....#.........#....", "....###.....###....", "#o...............o#", "###.............###"]
+    [
+        "...................", "...................", "....o.........o....", "...................",
+        "...................", "...................", "....o.........o....", "...................",
+        "..................."
+    ]
+    [
+        "...................", "...................", "....##.......##....", "...................",
+        ".......o...o.......", "...................", "....##.......##....", "...................",
+        "..................."
+    ]
+    [
+        "...................", "..o.............o..", "...................", "......#.....#......",
+        "...................", "......#.....#......", "...................", "..o.............o..",
+        "..................."
+    ]
+    [
+        "o.................o", "...................", "......##...##......", "...................",
+        "...................", "...................", "......##...##......", "...................",
+        "o.................o"
+    ]
+    [
+        "...................", "..##...........##..", "..#o...........o#..", "...................",
+        "...................", "...................", "..#o...........o#..", "..##...........##..",
+        "..................."
+    ]
+    [
+        "...................", "...#.....#.....#...", "...................", ".......o...o.......",
+        "...#.....#.....#...", ".......o...o.......", "...................", "...#.....#.....#...",
+        "..................."
+    ]
+    [
+        "o..................", "....####...........", "...................", "...........o.......",
+        "...................", ".......o...........", "...................", "...........####....",
+        "..................o"
+    ]
+    [
+        "...................", ".##..##.....##..##.", "...................", "....o.........o....",
+        "...................", "....o.........o....", "...................", ".##..##.....##..##.",
+        "..................."
+    ]
+    [
+        "...................", "..####.......####..", "..#o...........o#..", "..#.............#..",
+        "...................", "..#.............#..", "..#o...........o#..", "..####.......####..",
+        "..................."
+    ]
+    [
+        "##...............##", "...................", "....#..#...#..#....", "...o...........o...",
+        "....#..#...#..#....", "...o...........o...", "....#..#...#..#....", "...................",
+        "##...............##"
+    ]
+    [
+        "...................", ".###...........###.", ".#o....#...#....o#.", ".......#...#.......",
+        "...................", ".......#...#.......", ".#o....#...#....o#.", ".###...........###.",
+        "..................."
+    ]
+    [
+        "o.................o", "...##.#.....#.##...", "...#...........#...", ".......#...#.......",
+        "...o...........o...", ".......#...#.......", "...#...........#...", "...##.#.....#.##...",
+        "o.................o"
+    ]
+    [
+        "...................", ".#.##.##...##.##.#.", ".#.o...........o.#.", ".#......#.#......#.",
+        "...................", ".#......#.#......#.", ".#.o...........o.#.", ".#.##.##...##.##.#.",
+        "..................."
+    ]
+    [
+        "###.............###", "#o...............o#", "....###.....###....", "....#.........#....",
+        "...................", "....#.........#....", "....###.....###....", "#o...............o#",
+        "###.............###"
+    ]
 ]
 
-/// Words in code that mean something can blow up.
-pub const BOOM: [str; 14] = ["TODO", "FIXME", "HACK", "XXX", "any", "unsafe", "throw", "panic", "fail", "raise", "eval", "unwrap", "null", "delete"]
+/// Words in code that mark something explosive.
+pub const BOOM: [str; 14] = [
+    "TODO", "FIXME", "HACK", "XXX", "any", "unsafe", "throw", "panic", "fail", "raise", "eval", "unwrap", "null",
+    "delete"
+]
 
-/// Puts the file's code in a room: the more is inside something else, the more is in the way.
+/// Places rocks from the file's code. More nesting means more obstacles.
 priv fn Floor.furnish(mut f: Floor, s: Survey, room: u64, mut dice: Dice) {
     let hw = f.chambers[room].hw
     let hh = f.chambers[room].hh
@@ -505,7 +630,10 @@ priv fn Floor.furnish(mut f: Floor, s: Survey, room: u64, mut dice: Dice) {
         if depth(l) is .Some(d) { deep += std.num.min(d, 40); n += 1 }
         for t in tokens(l) {
             if words.len() > 40 { break }
-            if t.hue == Hue.Note { for k in 0..4u64 { if has(l[t.from..t.to], BOOM[k]) { words.push(k); break } }; continue }
+            if t.hue == Hue.Note {
+                for k in 0..4u64 { if has(l[t.from..t.to], BOOM[k]) { words.push(k); break } }
+                continue
+            }
             if t.hue == Hue.Text || t.hue == Hue.Mark { continue }
             for k in 4..BOOM.len() { if same(l[t.from..t.to], BOOM[k]) { words.push(k) } }
         }
@@ -529,7 +657,9 @@ priv fn Floor.furnish(mut f: Floor, s: Survey, room: u64, mut dice: Dice) {
             }
             if c == 'o' && left > 0 {
                 left -= 1
-                f.chambers[room].barrels.push(Barrel { x: x + w * 0.5, y: y + h * 0.5, word: words[dice.pick(words.len())], hp: 3.0, lit: 0.0 })
+                f.chambers[room].barrels.push(
+                    Barrel { x: x + w * 0.5, y: y + h * 0.5, word: words[dice.pick(words.len())], hp: 3.0, lit: 0.0 }
+                )
             }
         }
     }

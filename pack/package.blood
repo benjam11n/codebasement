@@ -1,4 +1,4 @@
-/// Puts projects, with the game, into one page.
+/// Command-line tool that builds codebasement.html from the game and a list of project folders.
 Package {
     name: "pack"
     version: "1.0.0"

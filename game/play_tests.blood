@@ -1,5 +1,4 @@
-/// Tests that play badly on purpose, and tests of what the game promises: what a command does, that a package
-/// can't kill you, that a boss can be beaten, and that it is the same game on a slow and on a fast screen.
+/// Gameplay tests: random play, commands, items, bosses, and that results don't depend on frame rate.
 namespace codebasement
 
 const TICK: f32 = 1.0 / 60.0
@@ -7,7 +6,7 @@ const IDLE: Input = Input { held: 0, mx: 0.0, my: 0.0 }
 
 priv fn wait(mut r: Run, frames: u64) { for _ in 0..frames { let _ = r.step(TICK, IDLE) } }
 
-/// A room that is shut, with three plain monsters around you that can take a lot.
+/// A closed room with three tough basic monsters around the player.
 priv fn arena() -> Run {
     let r = quiet_run(CLICKS)
     r.floor.chambers[0].done = false
@@ -17,7 +16,7 @@ priv fn arena() -> Run {
     r
 }
 
-/// Uses a command that is ready.
+/// Uses a charged command.
 priv fn use_it(mut r: Run, t: Tool) {
     r.tool = t
     r.charge = t.needs()
@@ -25,48 +24,62 @@ priv fn use_it(mut r: Run, t: Tool) {
     assert r.charge == 0
 }
 
-/// The town again, but nothing in it has a name in English letters.
-priv fn abroad() -> str { town().replace("src/", "источник/").replace("core", "größenänderung").replace("util", "ユーティリティ").replace("biggest", "самый_большой").replace("return 1", "return '👾 你好' // TODO: здесь темно и тихо") }
+/// The `town` project with every name in non-Latin script.
+priv fn abroad() -> str {
+    town().replace("src/", "источник/").replace("core", "größenänderung").replace("util", "ユーティリティ").replace(
+        "biggest", "самый_большой"
+    ).replace(
+        "return 1", "return '👾 你好' // TODO: здесь темно и тихо"
+    )
+}
 
 priv fn hurt(r: Run) -> f32 { let sum: f32 = 0.0; for b in r.beasts { sum += 100.0 - b.hp }; sum }
 
-/// What has to be true at any moment, whoever plays.
+/// Invariants that must hold at every frame.
 priv fn sound_of_mind(a: App) {
     let r = a.run
     assert r.me.hearts <= r.me.most && r.me.most <= 10
     assert (r.me.hearts == 0) == (r.stage == Stage.Dead)
-    // Not a number is not equal to itself.
+    // NaN is not equal to itself.
     assert r.me.x == r.me.x && r.me.y == r.me.y
     assert std.f32.abs(r.me.x - MID_X) < 700.0 && std.f32.abs(r.me.y - MID_Y) < 400.0
-    for b in r.beasts { assert b.x == b.x && b.y == b.y && std.f32.abs(b.x - MID_X) < 900.0 && std.f32.abs(b.y - MID_Y) < 600.0 }
-    assert r.beasts.len() < 60 && r.darts.len() < 1500 && r.sparks.len() < 1500 && r.pools.len() < 120 && r.pips.len() < 200
+    for b in r.beasts {
+        assert b.x == b.x && b.y == b.y && std.f32.abs(b.x - MID_X) < 900.0 && std.f32.abs(b.y - MID_Y) < 600.0
+    }
+    assert r.beasts.len() < 60 && r.darts.len() < 1500 && r.sparks.len() < 1500
+    assert r.pools.len() < 120 && r.pips.len() < 200
     assert r.room < r.floor.chambers.len() && r.charge <= r.tool.needs()
     let rows = a.rows()
     assert rows.is_empty() || a.at < rows.len()
 }
 
-test "nobody can break it by pressing keys at random" {
+test "random input never breaks invariants" {
     let page = Painter.new(480, 270)
     let out: Vec<u32> = Vec.filled(129600, 0u32)
     for seed in 1..13u64 {
         let dice = Dice.new(seed * 977)
         let a = App.new(seed)
-        a.load(std.bytes.of_str([zoo(), town(), CLICKS.clone(), abroad()][seed % 4]).view_of(), if seed % 4 == 3 { "プロジェクト größe" } else { "a project" })
+        a.load(
+            std.bytes.of_str([zoo(), town(), CLICKS.clone(), abroad()][seed % 4]).view_of(),
+            if seed % 4 == 3 { "プロジェクト größe" } else { "a project" }
+        )
         a.told = seed % 2 == 0
         let held: u32 = 0
         let (mx, my) = (0.0f32, 0.0f32)
         for i in 0..5000u64 {
             if dice.roll() < 0.12 {
                 held = 0
-                for key in [LEFT, RIGHT, UP, DOWN, FIRE, FIRE, DASH, USE, MAP, ENTER, SHOOT_LEFT, SHOOT_UP, STICK] { if dice.roll() < 0.25 { held |= key } }
-                // Somebody who only ever pauses gets nowhere.
+                for key in [LEFT, RIGHT, UP, DOWN, FIRE, FIRE, DASH, USE, MAP, ENTER, SHOOT_LEFT, SHOOT_UP, STICK] {
+                    if dice.roll() < 0.25 { held |= key }
+                }
+                // Don't pause too often, or the run never progresses.
                 if dice.roll() < 0.03 { held |= BACK }
                 mx = dice.between(-50.0, 1500.0)
                 my = dice.between(-50.0, 900.0)
-                // Now and then somebody who knows the way takes over, or nobody would see the second floor.
+                // The bot takes over part of the time, so later floors are reached.
                 a.run.bot.on = dice.roll() < 0.6
             }
-            // Help from above, or it would be over too soon.
+            // Refill hearts now and then, or the run ends too soon.
             if i % 300 == 0 && a.run.stage == Stage.Play { a.run.me.hearts = a.run.me.most }
             let _ = a.step([0.004f32, 0.016, 0.034][dice.pick(3)], Input { held, mx, my })
             a.asks.clear()
@@ -76,7 +89,7 @@ test "nobody can break it by pressing keys at random" {
     }
 }
 
-test "every boss can be beaten, and then there is a way on" {
+test "every boss can be beaten and opens the hatch" {
     for hero in HEROES {
         let r = Run.new(std.bytes.of_str(town()).view_of(), "town", 5)
         r.begin(5, hero, .Senior)
@@ -87,17 +100,27 @@ test "every boss can be beaten, and then there is a way on" {
             r.summon_boss()
             if r.boss is .Some(b) { assert !forms.contains(b.form); forms.push(b.form) }
             assert r.hatch().is_none()
-            // As hard as one can hit, but not all at once.
+            // Maximum damage, but spread out.
             let n: u64 = 0
-            while r.boss.is_some() && n < 4000 { r.me.hearts = r.me.most; let _ = r.hurt_boss(8.0, MID_X, MID_Y); let _ = r.step(TICK, IDLE); n += 1 }
+            while r.boss.is_some() && n < 4000 {
+                r.me.hearts = r.me.most
+                let _ = r.hurt_boss(8.0, MID_X, MID_Y)
+                let _ = r.step(TICK, IDLE)
+                n += 1
+            }
             assert r.boss.is_none()
-            if depth + 1 < r.floors.len() { assert r.stage == Stage.Play && r.hatch().is_some(); r.go_down() } else { assert r.stage == Stage.Won }
+            if depth + 1 < r.floors.len() {
+                assert r.stage == Stage.Play && r.hatch().is_some()
+                r.go_down()
+            } else {
+                assert r.stage == Stage.Won
+            }
         }
         assert forms.len() == 3
     }
 }
 
-test "every command does what it says" {
+test "every command has its effect" {
     let r = arena()
     r.fire(r.me.x + 200.0, r.me.y, 0.0, 10.0, 'x', 0)
     r.fire(r.me.x - 200.0, r.me.y, 0.0, 10.0, 'x', 0)
@@ -136,9 +159,13 @@ test "every command does what it says" {
 
     r = arena()
     use_it(mut r, .Chmod)
-    for _ in 0..200u64 { r.fire(r.me.x + 300.0, r.me.y, 0.0, 10.0, 'x', 0); let _ = r.step(TICK, IDLE); for d in r.darts { assert d.mine } }
+    for _ in 0..200u64 {
+        r.fire(r.me.x + 300.0, r.me.y, 0.0, 10.0, 'x', 0)
+        let _ = r.step(TICK, IDLE)
+        for d in r.darts { assert d.mine }
+    }
 
-    // Twice as hard, two of you, and more of it.
+    // Double damage, a clone, and more shots.
     let one = arena()
     let _ = one.step(TICK, Input { held: FIRE, mx: 0.0, my: 0.0 })
     r = arena()
@@ -152,7 +179,11 @@ test "every command does what it says" {
     let plain = arena()
     let blamed = arena()
     use_it(mut blamed, .Blame)
-    for r2 in 0..40u64 { let _ = r2; let _ = plain.step(TICK, Input { held: FIRE, mx: plain.beasts[0].x, my: plain.beasts[0].y }); let _ = blamed.step(TICK, Input { held: FIRE, mx: blamed.beasts[0].x, my: blamed.beasts[0].y }) }
+    for r2 in 0..40u64 {
+        let _ = r2
+        let _ = plain.step(TICK, Input { held: FIRE, mx: plain.beasts[0].x, my: plain.beasts[0].y })
+        let _ = blamed.step(TICK, Input { held: FIRE, mx: blamed.beasts[0].x, my: blamed.beasts[0].y })
+    }
     assert hurt(plain) > 0.0 && hurt(blamed) > hurt(plain) * 1.3
 
     r = arena()
@@ -160,7 +191,7 @@ test "every command does what it says" {
     assert r.gifts.len() > 0
 }
 
-test "a command is not wasted, and has to be charged" {
+test "commands need charge and are not wasted" {
     let r = arena()
     r.charge = 0
     let _ = r.step(TICK, Input { held: USE, mx: 0.0, my: 0.0 })
@@ -173,7 +204,7 @@ test "a command is not wasted, and has to be charged" {
     assert r.charge == r.tool.needs()
 }
 
-test "no package can kill you, and none is offered in vain" {
+test "no item kills the player, and every offered item is useful" {
     let r = quiet_run(zoo())
     for i in 0..r.shelf.len() {
         r.begin(9, HEROES[i % 4], .Senior)
@@ -181,30 +212,32 @@ test "no package can kill you, and none is offered in vain" {
         r.take(i)
         assert r.me.hearts >= 1 && r.me.most >= 1 && r.me.hearts <= r.me.most
     }
-    // Somebody who takes everything runs out of offers, and nothing else happens.
+    // Taking everything empties the shop, and nothing else breaks.
     r.begin(9, HEROES[0], .Senior)
     for _ in 0..200u64 { if r.find(.None) is .Some(k) { assert !r.owned.contains(k); r.take(k) } }
     assert r.me.most <= 10
-    // Whatever it was not offered lies somewhere on this floor.
+    // Every effect not offered lies somewhere on this floor.
     for e in PLAIN {
         let there = r.gives.contains(e)
-        for c in r.floor.chambers { for g in c.gifts { if g.thing == Thing.Box && r.shelf[g.item].gives == e { there = true } } }
+        for c in r.floor.chambers {
+            for g in c.gifts { if g.thing == Thing.Box && r.shelf[g.item].gives == e { there = true } }
+        }
         assert there
     }
 }
 
-test "whoever is hit loses one heart, and not another one at once" {
+test "a hit costs one heart, followed by invulnerability" {
     let r = quiet_run(CLICKS)
     let n = r.me.hearts
     r.me.safe = 0.0
     assert r.harm(0, 0.0, 0.0) & HURT != 0 && r.me.hearts == n - 1
     assert r.harm(0, 0.0, 0.0) == 0 && r.me.hearts == n - 1
-    // A dash gets you through.
+    // A dash passes through.
     r.me.safe = 0.0
     r.me.rest = 0.0
     let _ = r.step(TICK, Input { held: DASH | RIGHT, mx: 0.0, my: 0.0 })
     assert r.harm(0, 0.0, 0.0) == 0 && r.me.hearts == n - 1
-    // The last one is the end, unless you carry a second life.
+    // The last heart ends the run, unless the player has an extra life.
     r.me.hearts = 1
     r.me.lives = 1
     r.me.safe = 0.0
@@ -215,7 +248,7 @@ test "whoever is hit loses one heart, and not another one at once" {
     assert r.stage == Stage.Dead
 }
 
-test "nobody buys what they can't pay" {
+test "shop items need enough tokens" {
     let r = quiet_run(zoo())
     let shop: u64 = 99
     for k in 0..r.floor.chambers.len() { if r.floor.chambers[k].role == Role.Shop { shop = k } }
@@ -234,15 +267,19 @@ test "nobody buys what they can't pay" {
     assert r.gifts.len() == n - 1 && r.me.tokens == 1 && r.owned.len() == 1
 }
 
-test "it is the same game on a slow and on a fast screen" {
+test "results don't depend on frame rate" {
     let far: Vec<f32> = []
     let shots: Vec<u64> = []
     for rate in [30.0f32, 60.0, 144.0] {
         let r = quiet_run(CLICKS)
         let x = r.me.x
-        for _ in 0..(rate * 0.8).to_u64() { let _ = r.step(1.0 / rate, Input { held: RIGHT | FIRE, mx: 1440.0, my: r.me.y }) }
+        for _ in 0..(rate * 0.8).to_u64() {
+            let _ = r.step(1.0 / rate, Input { held: RIGHT | FIRE, mx: 1440.0, my: r.me.y })
+        }
         far.push(r.me.x - x)
         shots.push(r.fired)
     }
-    for i in 1..3u64 { assert std.f32.abs(far[i] - far[0]) < far[0] * 0.06 && shots[i] + 1 >= shots[0] && shots[i] <= shots[0] + 1 }
+    for i in 1..3u64 {
+        assert std.f32.abs(far[i] - far[0]) < far[0] * 0.06 && shots[i] + 1 >= shots[0] && shots[i] <= shots[0] + 1
+    }
 }

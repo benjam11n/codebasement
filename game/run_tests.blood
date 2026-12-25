@@ -1,14 +1,52 @@
 namespace codebasement
 
-/// A small project: one long function, and one of every kind of monster.
+/// A small project: one long function, and one function for each of the first ten monster kinds.
 fn zoo() -> str {
     let out = "\x01src/main.ts\nimport React from 'react'\nimport { z } from 'zod'\n"
     out.push("export function start() {\n  const a = load()\n  walk(a)\n  return branch(a)\n}\nstart()\n")
-    out.push("export async function load() {\n  const a = await fetch('/a')\n  const b = await a.json()\n  return b\n}\n")
-    out.push("export function walk(tree) {\n  const all = []\n  if (tree.left) walk(tree.left)\n  if (tree.right) walk(tree.right)\n  return all\n}\n")
-    out.push("\x01src/shapes.ts\nimport _ from 'lodash'\nexport function branch(a) {\n  // TODO: more\n  if (a > 1) return 1\n  if (a > 2) return 2\n  if (a > 3) return 3\n  if (a > 4) return 4\n  return 5\n}\n")
+    out.push(
+        "export async function load() {\n  const a = await fetch('/a')\n  const b = await a.json()\n  return b\n}\n"
+    )
+    out.push(
+        """
+        export function walk(tree) {
+          const all = []
+          if (tree.left) walk(tree.left)
+          if (tree.right) walk(tree.right)
+          return all
+        }
+
+        """
+    )
+    out.push(
+        """
+        \x01src/shapes.ts
+        import _ from 'lodash'
+        export function branch(a) {
+          // TODO: more
+          if (a > 1) return 1
+          if (a > 2) return 2
+          if (a > 3) return 3
+          if (a > 4) return 4
+          return 5
+        }
+
+        """
+    )
     out.push("export function spin(a) {\n  for (const b of a) {\n    show(b)\n  }\n  return a\n}\nspin([1])\n")
-    out.push("export function careful(a) {\n  try {\n    return JSON.parse(a)\n  } catch (e) {\n    return null\n  }\n}\ncareful('1')\n")
+    out.push(
+        """
+        export function careful(a) {
+          try {
+            return JSON.parse(a)
+          } catch (e) {
+            return null
+          }
+        }
+        careful('1')
+
+        """
+    )
     out.push("function forgotten(a) {\n  const b = a + 1\n  return b * 2\n}\n")
     out.push("export function many(a, b, c, d) {\n  const e = a + b\n  return e + c + d\n}\nmany(1, 2, 3, 4)\n")
     out.push("\x01src/big.ts\nexport function everything(a) {\n")
@@ -17,7 +55,7 @@ fn zoo() -> str {
     out
 }
 
-/// Twelve files in three folders, each used by the one before.
+/// Twelve files in three folders, each importing the one before.
 fn town() -> str {
     let out = ""
     for f in ["app", "core", "util"] {
@@ -37,7 +75,7 @@ fn town() -> str {
 
 priv fn survey_of(s: str) -> Survey { Survey.read(std.bytes.of_str(s)) }
 
-test "you can walk to every room, and every door has another side" {
+test "every room is reachable and doors are symmetric" {
     for source in [zoo(), town()] {
         let s = survey_of(source)
         for seed in 1..30u64 {
@@ -62,7 +100,7 @@ test "you can walk to every room, and every door has another side" {
     }
 }
 
-test "floors are folders, rooms are files, and doors are where one uses the other" {
+test "floors are folders, rooms are files, doors are imports" {
     let s = survey_of(town())
     let dice = Dice.new(3)
     let built = plan(s, .Senior, mut dice)
@@ -78,48 +116,79 @@ test "floors are folders, rooms are files, and doors are where one uses the othe
     assert linked > 10
 }
 
-test "how code is written decides what it does" {
+test "code traits decide monster kinds 1 to 10" {
     let s = survey_of(zoo())
-    for (name, breed) in [("branch", Breed.Spiker), ("spin", Breed.Roller), ("load", Breed.Blinker), ("careful", Breed.Warden), ("walk", Breed.Splitter), ("forgotten", Breed.Ghost), ("many", Breed.Sniper), ("everything", Breed.Brute)] {
+    for (name, breed) in [
+        ("branch", Breed.Spiker), ("spin", Breed.Roller), ("load", Breed.Blinker), ("careful", Breed.Warden),
+        ("walk", Breed.Splitter), ("forgotten", Breed.Ghost), ("many", Breed.Sniper), ("everything", Breed.Brute)
+    ] {
         let seen = false
         for b in 0..s.blocks.len() { if s.blocks[b].name == name { seen = true; assert s.traits(b).breed == breed } }
         assert seen
     }
 }
 
-/// One function that gives a reason for one of the second ten kinds.
-priv fn odd(code: str) -> Survey { survey_of("\x01a.ts\n$code\nexport function other(a) {\n  let b = 1\n  return one(b)\n}\nother(1)\n") }
-priv fn breed_of(s: Survey, name: str) -> Breed { for b in 0..s.blocks.len() { if s.blocks[b].name == name { return s.traits(b).breed } }; .Grunt }
+/// A survey of one function that should become one of the kinds 11 to 20.
+priv fn odd(code: str) -> Survey {
+    survey_of("\x01a.ts\n$code\nexport function other(a) {\n  let b = 1\n  return one(b)\n}\nother(1)\n")
+}
+priv fn breed_of(s: Survey, name: str) -> Breed {
+    for b in 0..s.blocks.len() { if s.blocks[b].name == name { return s.traits(b).breed } }
+    .Grunt
+}
 
-test "ten more reasons to be a monster" {
+test "code traits decide monster kinds 11 to 20" {
     for (code, breed) in [
-        ("export function one(a) {\n  console.log(a)\n  return a\n}", Breed.Logger), ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", Breed.Timer)
-        ("export function one(a) {\n  throw a\n  return a\n}", Breed.Thrower), ("export function createOne(a) {\n  return new Thing(a)\n}\ncreateOne(1)\nfunction one(a) {\n  let c = a\n  return createOne(c)\n}", Breed.Builder)
-        ("export function one(a) {\n  switch (a) {\n  default: return 1\n  }\n}", Breed.Switcher), ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", Breed.Getter)
+        ("export function one(a) {\n  console.log(a)\n  return a\n}", Breed.Logger),
+        ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", Breed.Timer)
+        ("export function one(a) {\n  throw a\n  return a\n}", Breed.Thrower),
+        (
+            """
+            export function createOne(a) {
+              return new Thing(a)
+            }
+            createOne(1)
+            function one(a) {
+              let c = a
+              return createOne(c)
+            }
+            """,
+            Breed.Builder
+        )
+        ("export function one(a) {\n  switch (a) {\n  default: return 1\n  }\n}", Breed.Switcher),
+        ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", Breed.Getter)
         ("export function one(a) {\n  let c = a.replace(/x+/g, '')\n  return c\n}", Breed.Regex)
     ] {
         let s = odd(code)
         let name = match breed { .Builder => "createOne", .Getter => "getOne", _ => "one" }
         assert breed_of(s, name) == breed
     }
-    // `text.match` is not a switch.
+    // `text.match` is not a switch statement.
     assert breed_of(odd("export function one(a) {\n  let c = a.match(b)\n  return c\n}"), "one") != Breed.Switcher
 }
 
-test "two functions that differ only in their names are copies" {
+test "functions differing only in names are copies" {
     let body = "(a) {\n  let q = a\n  q = q + 1\n  q = q * 2\n  return q\n}\n"
-    let s = survey_of("\x01a.ts\nexport function first${body}export function second${body.replace("q", "other").replace("2", "7")}first(second(1))\n")
+    let renamed = body.replace("q", "other").replace("2", "7")
+    let s = survey_of("\x01a.ts\nexport function first${body}export function second${renamed}first(second(1))\n")
     assert breed_of(s, "first") == Breed.Copycat && breed_of(s, "second") == Breed.Copycat
 }
 
-test "every monster and every package can be fought with, and nothing slips" {
+test "every monster kind and item works in a fight" {
     for k in 0..BREEDS.len() {
         let r = Run.new(std.bytes.of_str(zoo()), "small", 3)
         r.stage = .Play
         r.floor.chambers[0].done = false
-        for i in 0..3u64 { r.spawn_at(0, Point { x: 500.0 + i.to_f32() * 180.0, y: 300.0 }, 0, 0.0); r.beasts[i].traits.breed = BREEDS[k] }
+        for i in 0..3u64 {
+            r.spawn_at(0, Point { x: 500.0 + i.to_f32() * 180.0, y: 300.0 }, 0, 0.0)
+            r.beasts[i].traits.breed = BREEDS[k]
+        }
         r.crown(1)
-        for e in 0..PLAIN.len() { if e % BREEDS.len() == k { for i in 0..r.shelf.len() { if r.shelf[i].gives == PLAIN[e] { r.take(i); break } } } }
+        for e in 0..PLAIN.len() {
+            if e % BREEDS.len() == k {
+                for i in 0..r.shelf.len() { if r.shelf[i].gives == PLAIN[e] { r.take(i); break } }
+            }
+        }
         r.tool = TOOLS[k % TOOLS.len()]
         r.charge = 9
         r.bot.on = true
@@ -130,7 +199,7 @@ test "every monster and every package can be fought with, and nothing slips" {
     }
 }
 
-test "every package does something, and has a mark of its own" {
+test "every effect has a distinct symbol" {
     let plain = Kit.of(HEROES[0], [])
     let signs: Vec<u8> = []
     for e in PLAIN {
@@ -145,9 +214,25 @@ test "every package does something, and has a mark of its own" {
     }
 }
 
-const CLICKS: str = "\x01a.ts\nexport function onClick(a) {\n  let b = a\n  return b\n}\nexport function main(a) {\n  addEventListener('x', a)\n  return onClick(a)\n}\nexport function plain(a) {\n  let b = a\n  return b\n}\nplain(main)\n"
+const CLICKS: str = """
+    \x01a.ts
+    export function onClick(a) {
+      let b = a
+      return b
+    }
+    export function main(a) {
+      addEventListener('x', a)
+      return onClick(a)
+    }
+    export function plain(a) {
+      let b = a
+      return b
+    }
+    plain(main)
 
-/// Which function has this name. There has to be one.
+    """
+
+/// The function with this name. It must exist.
 fn called_so(s: Survey, name: str) -> u64 {
     let at = s.blocks.len()
     for b in 0..s.blocks.len() { if s.blocks[b].name == name { at = b } }
@@ -155,7 +240,7 @@ fn called_so(s: Survey, name: str) -> u64 {
     at
 }
 
-/// A run that has begun, in its first room, with nobody in it.
+/// A started run in its first room, with no monsters.
 fn quiet_run(source: str) -> Run {
     let r = Run.new(std.bytes.of_str(source).view_of(), "test", 3)
     r.stage = .Play
@@ -163,13 +248,15 @@ fn quiet_run(source: str) -> Run {
     r
 }
 
-test "what handles events is a listener" {
+test "event handlers become Listeners" {
     let s = survey_of(CLICKS)
-    assert s.traits(called_so(s, "onClick")).breed == Breed.Listener && s.traits(called_so(s, "main")).breed == Breed.Listener
+    assert s.traits(
+        called_so(s, "onClick")
+    ).breed == Breed.Listener && s.traits(called_so(s, "main")).breed == Breed.Listener
     assert s.traits(called_so(s, "plain")).breed == Breed.Grunt
 }
 
-test "a listener only moves while you look away" {
+test "a Listener only moves while the player looks away" {
     let r = quiet_run(CLICKS)
     let who = called_so(r.survey, "onClick")
     r.spawn_at(who, Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
@@ -181,7 +268,7 @@ test "a listener only moves while you look away" {
     assert r.beasts[0].x < there - 15.0
 }
 
-test "nobody dies twice, and nobody stays when time stands still" {
+test "a monster dies once, and is removed while time is frozen" {
     let r = quiet_run(CLICKS)
     r.spawn_at(called_so(r.survey, "plain"), Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
     assert r.hit(0, 999.0, 0.0, 0.0, false) == POP
@@ -191,11 +278,11 @@ test "nobody dies twice, and nobody stays when time stands still" {
     assert r.beasts.is_empty()
 }
 
-test "whoever is dead has not won" {
+test "a dying boss can't kill the player, and a dead player can't win" {
     let r = quiet_run(CLICKS)
     r.summon_boss()
     let _ = r.hurt_boss(99999.0, MID_X, MID_Y)
-    // While it falls apart it can't take you with it.
+    // A dying boss can't kill the player.
     let hearts = r.me.hearts
     r.me.safe = 0.0
     assert r.harm(0, 0.0, 0.0) == 0 && r.me.hearts == hearts
@@ -204,7 +291,7 @@ test "whoever is dead has not won" {
     assert r.boss.is_none() && r.stage == Stage.Dead
 }
 
-test "nothing of a run is left in the next one" {
+test "a new run starts clean" {
     let r = quiet_run(CLICKS)
     r.force = 6.0
     r.twin = 12.0
@@ -214,11 +301,11 @@ test "nothing of a run is left in the next one" {
     let moves = r.moves
     r.begin(4, HEROES[0], LEVELS[1])
     assert r.force <= 0.0 && r.twin <= 0.0 && r.slow <= 0.0 && r.kills == 0 && r.saying <= 0.0
-    // Or else the picture of the old room would stay.
+    // Otherwise the old room's picture would stay on screen.
     assert r.moves > moves && r.name == "test" && r.shelf.len() > 0
 }
 
-test "nothing you carry gets out of hand" {
+test "item stats stay within limits" {
     let some: Vec<Effect> = []
     for _ in 0..6u64 { some.push(Effect.Strong); some.push(Effect.Rapid); some.push(Effect.Double) }
     let k = Kit.of(HEROES[0], some)
@@ -228,21 +315,24 @@ test "nothing you carry gets out of hand" {
     assert now > was * 3.0 && now < was * 8.0
 }
 
-test "played by itself, a run comes to an end" {
+test "a bot-played run finishes" {
     for source in [zoo(), town()] {
         for seed in 1..6u64 {
             let r = Run.new(std.bytes.of_str(source), "small", seed)
             r.begin(seed, HEROES[seed % 4], LEVELS[seed % 3])
             r.bot.on = true
             let i: u64 = 0
-            while i < 60 * 1200 && r.stage != Stage.Dead && r.stage != Stage.Won { let _ = r.step(1.0 / 60.0, Input { held: 0, mx: 0.0, my: 0.0 }); i += 1 }
+            while i < 60 * 1200 && r.stage != Stage.Dead && r.stage != Stage.Won {
+                let _ = r.step(1.0 / 60.0, Input { held: 0, mx: 0.0, my: 0.0 })
+                i += 1
+            }
             assert r.stage == Stage.Dead || r.stage == Stage.Won
             assert r.kills > 0
         }
     }
 }
 
-test "code with nothing in it makes no floor" {
+test "code without functions makes no floor" {
     let r = Run.new(std.bytes.of_str("\x01notes.ts\n"), "nothing", 1)
     assert r.empty
     assert r.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 }) == 0

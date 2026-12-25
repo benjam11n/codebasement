@@ -1,5 +1,5 @@
-/// A dungeon made of somebody's code. No clock, files or network: the page hands in the time, the input
-/// and the source text, and gets pictures, sounds and requests back.
+/// A roguelike generated from a codebase. No clock, files or network: the page passes in time, input and
+/// source text, and gets back pictures, sounds and requests.
 Package {
     name: "codebasement"
     version: "1.0.0"

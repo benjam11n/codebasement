@@ -1,26 +1,31 @@
-/// The game around the runs: title, pause, settings, and what is remembered.
+/// Everything outside a run: menus, settings, records and the requests sent to the page.
 namespace codebasement
 
 @derive(Copy, Eq)
 pub enum Screen { Title, Plan, Keys, Guide, Log, Settings, Play, Pause, Tale, Samples }
 
-/// Something on a screen that can be chosen.
+/// A selectable entry on a menu screen.
 @derive(Copy, Eq)
-pub enum Item { Card, Folder, Github, Samples, Keys, Guide, Log, Settings, Who, Hard, Descend, Music, Effects, Shake, Numbers, Full, Turn, Back, Resume, Restart, Quit }
+pub enum Item {
+    Card, Folder, Github, Samples, Keys, Guide, Log, Settings, Who, Hard, Descend, Music, Effects, Shake, Numbers, Full,
+    Turn, Back, Resume, Restart, Quit
+}
 
-/// Where it is, in pixels of the picture. `n` says which one it is, if there are more of its kind.
-pub struct Row { pub item: Item, pub label: str, pub value: str, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub n: u64 }
+/// A menu entry and its bounds in picture pixels. `n` is its index among entries of the same kind.
+pub struct Row {
+    pub item: Item, pub label: str, pub value: str, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub n: u64
+}
 
-/// What is known about a floor before you go there.
+/// A summary of a floor, shown on the plan screen before the run.
 pub struct Story { pub name: str, pub boss: u64, pub form: Form, pub rooms: u64, pub breeds: Vec<Breed> }
 
-/// What a run has earned: whether it was the fastest, and who you can play as now and couldn't before.
+/// The result of a finished run: whether it set a record, and which heroes it unlocked.
 pub struct Tally { pub record: bool, pub heroes: Vec<u64> }
 
-/// How many monsters or projects there are on one page of a list.
+/// Entries per page in the field guide and the project list.
 const PER_LEAF: u64 = 5
 
-// What the page should do.
+// Requests for the page, read with app_ask.
 pub const ASK_LOAD: u32 = 1
 pub const ASK_FOLDER: u32 = 2
 pub const ASK_GITHUB: u32 = 3
@@ -30,39 +35,39 @@ pub const ASK_FULL: u32 = 5
 pub struct App {
     pub run: Run
     pub screen: Screen
-    /// Where to go back to.
+    /// The screen that Back returns to.
     pub from: Screen
     pub at: u64
-    /// Seconds on this screen.
+    /// Seconds spent on the current screen.
     pub t: f32
     pub clock: f32
-    /// Projects that you can choose from, and the one that is loaded.
+    /// Project names, including the one that is loaded.
     pub names: Vec<str>
-    /// What each of them is, in a few words.
+    /// A short description of each project.
     pub notes: Vec<str>
     pub which: u64
     pub save: Save
     pub hero: u64
     pub level: u64
-    /// What this run came to, once it is over. The next one starts without.
+    /// The result of the last run, cleared when the next one starts.
     pub tally: Option<Tally>
     pub asks: Vec<u32>
     pub big_map: bool
     /// The floors of the next run.
     pub ahead: Vec<Story>
-    /// The page of the field guide.
+    /// The current page of the field guide.
     pub leaf: u64
     next: u64
     seed: u64
     was: u32
-    /// Seconds until the next monster may introduce itself.
+    /// Seconds until the next new monster is introduced.
     hello: f32
     taught: bool
-    /// Whether you have been told why you are here.
+    /// Whether the intro story has been shown this session.
     pub told: bool
-    /// The line of the pause menu that wants to hear it twice, or 99.
+    /// The pause menu entry waiting for a second press to confirm, or 99.
     pub sure: u64
-    /// Whether somebody plays with a controller.
+    /// Whether the last input came from a gamepad.
     pub pad: bool
     pub mx: f32
     pub my: f32
@@ -70,8 +75,10 @@ pub struct App {
 
 pub fn App.new(seed: u64) -> App {
     App {
-        run: Run.new([], "", seed), screen: .Title, from: .Title, at: 0, t: 0.0, clock: 0.0, names: [], notes: [], which: 0, save: Save.new(), hero: 0, level: 1, tally: .None
-        asks: [], big_map: false, ahead: [], leaf: 0, next: seed, seed, was: 0, hello: 0.0, taught: false, told: false, sure: 99, pad: false, mx: 0.0, my: 0.0
+        run: Run.new([], "", seed), screen: .Title, from: .Title, at: 0, t: 0.0, clock: 0.0, names: [], notes: [],
+        which: 0, save: Save.new(), hero: 0, level: 1, tally: .None
+        asks: [], big_map: false, ahead: [], leaf: 0, next: seed, seed, was: 0, hello: 0.0, taught: false, told: false,
+        sure: 99, pad: false, mx: 0.0, my: 0.0
     }
 }
 
@@ -81,17 +88,17 @@ pub fn App.restore(mut a: App, text: str) {
     a.level = a.save.level
 }
 
-/// Adds a project that can be chosen.
+/// Adds a project to the project list.
 pub fn App.offer(mut a: App, name: str, note: str) { a.names.push(name.clone()); a.notes.push(note.clone()) }
 
-/// Another project takes the place of this one.
+/// Replaces the loaded project.
 pub fn App.load(mut a: App, source: [u8], name: str) {
     let at = a.names.len()
     for i in 0..a.names.len() { if a.names[i] == name { at = i } }
     if at == a.names.len() { a.offer(name, "you opened this one") }
     a.which = at
     a.seed = std.rand.splitmix_mix(a.seed + 1)
-    // The picture of a room is kept until `moves` changes, so it has to go on from where it was.
+    // The room picture is cached until `moves` changes, so the counter has to keep increasing.
     let moves = a.run.moves
     a.run = Run.new(source, name, a.seed)
     a.run.moves += moves
@@ -99,7 +106,7 @@ pub fn App.load(mut a: App, source: [u8], name: str) {
     a.go(if a.run.empty { .Title } else { .Plan })
 }
 
-/// Plans the next run, so that you can see what is down there.
+/// Plans the next run so the plan screen can show its floors.
 priv fn App.look_ahead(mut a: App) {
     a.seed = std.rand.splitmix_mix(a.seed + 1)
     a.next = a.seed
@@ -107,7 +114,7 @@ priv fn App.look_ahead(mut a: App) {
     let dice = Dice.new(a.next)
     let floors = plan(a.run.survey, LEVELS[a.level], mut dice)
     for i in 0..floors.len() {
-        // One monster of every room, as many different ones as there are.
+        // One monster per room, preferring kinds not shown yet.
         let breeds: Vec<Breed> = []
         let spare: Vec<Breed> = []
         for q in floors[i].chambers {
@@ -119,11 +126,17 @@ priv fn App.look_ahead(mut a: App) {
             }
         }
         for b in spare { if breeds.len() < 4 { breeds.push(b) } }
-        a.ahead.push(Story { name: floors[i].title(), boss: floors[i].boss, form: a.run.form_at(i, floors.len(), floors[i].boss, floors[0].boss), rooms: floors[i].chambers.len(), breeds: move breeds })
+        a.ahead.push(
+            Story {
+                name: floors[i].title(), boss: floors[i].boss,
+                form: a.run.form_at(i, floors.len(), floors[i].boss, floors[0].boss), rooms: floors[i].chambers.len(),
+                breeds: move breeds
+            }
+        )
     }
 }
 
-/// What to call a floor next to the others: two of them may be folders with the same name, or parts of the same folder.
+/// A floor's label. Adds the parent folder when two floors have the same name.
 pub fn App.label_of(a: App, i: u64) -> str {
     let name = last_of(a.ahead[i].name)
     let same: u64 = 0
@@ -131,7 +144,12 @@ pub fn App.label_of(a: App, i: u64) -> str {
     let twins = false
     for k in 0..a.ahead.len() {
         if k == i { continue }
-        if a.ahead[k].name == a.ahead[i].name { same += 1; if k < i { nth += 1 } } else if last_of(a.ahead[k].name) == name { twins = true }
+        if a.ahead[k].name == a.ahead[i].name {
+            same += 1
+            if k < i { nth += 1 }
+        } else if last_of(a.ahead[k].name) == name {
+            twins = true
+        }
     }
     if same > 0 { "${clip(name, 16)} $nth" } else if twins { trail_of(a.ahead[i].name, 18) } else { name }
 }
@@ -143,7 +161,7 @@ fn App.go(mut a: App, s: Screen) {
     a.at = 0
     a.sure = 99
     let rows = a.rows()
-    // What most people want is what is chosen.
+    // Preselect the most common choice.
     for i in 0..rows.len() { if rows[i].item is .Descend | .Card { a.at = i; break } }
 }
 
@@ -154,55 +172,77 @@ pub fn App.descend(mut a: App) {
     a.run.bot = Robot.new()
     a.tally = .None
     a.big_map = false
-    // The very first time there is a reason to go down.
+    // Show the intro story before the very first run.
     a.screen = if a.told || a.save.runs > 0 || a.save.wins > 0 { .Play } else { .Tale }
     a.told = true
     a.from = .Pause
     a.t = 0.0
 }
 
-priv fn row(item: Item, label: str, value: str, x: i32, y: i32, w: i32, h: i32, n: u64) -> Row { Row { item, label: label.clone(), value: value.clone(), x, y, w, h, n } }
-/// A line of text that can be chosen.
+priv fn row(item: Item, label: str, value: str, x: i32, y: i32, w: i32, h: i32, n: u64) -> Row {
+    Row { item, label: label.clone(), value: value.clone(), x, y, w, h, n }
+}
+/// A selectable line of large text.
 priv fn link(item: Item, label: str, x: i32, y: i32) -> Row { row(item, label, "", x, y, span(label), 18, 0) }
-/// The same in small letters.
-priv fn aside(item: Item, label: str, x: i32, y: i32) -> Row { row(item, label, "", x, y, label.len().to_i32() * 6 - 1, 9, 0) }
+/// A selectable line of small text.
+priv fn aside(item: Item, label: str, x: i32, y: i32) -> Row {
+    row(item, label, "", x, y, label.len().to_i32() * 6 - 1, 9, 0)
+}
 
 priv fn App.turn_label(a: App) -> str { if a.leaf + 1 < a.leaves() { "more" } else { "first" } }
 
-/// Which song fits: one for the title, one for every depth.
+/// The song to play: one for the menus, one for each depth.
 pub fn App.tune(a: App) -> u32 {
     if a.run.empty || !(a.screen == Screen.Play || a.waiting()) { return 0 }
     3 - std.num.min(a.run.floors.len() - 1 - a.run.depth, 2).to_u32()
 }
 
-/// Whether there is a run behind this screen that goes on later.
-pub fn App.waiting(a: App) -> bool { a.screen == Screen.Pause || (a.from == Screen.Pause && a.screen is .Guide | .Settings) }
+/// Whether a paused run is waiting behind the current screen.
+pub fn App.waiting(a: App) -> bool {
+    a.screen == Screen.Pause || (a.from == Screen.Pause && a.screen is .Guide | .Settings)
+}
 
-/// How many pages the list on this screen has.
-fn App.leaves(a: App) -> u64 { let n = if a.screen == Screen.Samples { a.names.len() } else { BREEDS.len() }; std.num.max((n + PER_LEAF - 1) / PER_LEAF, 1) }
+/// The number of pages of the list on this screen.
+fn App.leaves(a: App) -> u64 {
+    let n = if a.screen == Screen.Samples { a.names.len() } else { BREEDS.len() }
+    std.num.max((n + PER_LEAF - 1) / PER_LEAF, 1)
+}
 
-/// All that can be chosen on the screen that shows.
+/// The selectable entries on the current screen.
 pub fn App.rows(a: App) -> Vec<Row> {
     match a.screen {
         .Title => {
             [
-                link(.Folder, "Open a folder", 32, 204), link(.Github, "GitHub link", 209, 204), link(.Samples, "Examples", 362, 204)
-                aside(.Keys, "How to play", 125, 247), aside(.Log, "Your runs", 219, 247), aside(.Settings, "Settings", 301, 247)
+                link(.Folder, "Open a folder", 32, 204), link(.Github, "GitHub link", 209, 204),
+                link(.Samples, "Examples", 362, 204)
+                aside(.Keys, "How to play", 125, 247), aside(.Log, "Your runs", 219, 247),
+                aside(.Settings, "Settings", 301, 247)
             ]
         }
         .Samples => {
             let out: Vec<Row> = []
             let first = a.leaf * PER_LEAF
-            for k in first..std.num.min(first + PER_LEAF, a.names.len()) { out.push(row(.Card, a.names[k], a.notes[k], 108, 54 + (k - first).to_i32() * 38, 264, 33, k)) }
+            for k in first..std.num.min(first + PER_LEAF, a.names.len()) {
+                out.push(row(.Card, a.names[k], a.notes[k], 108, 54 + (k - first).to_i32() * 38, 264, 33, k))
+            }
             out.push(aside(.Back, "back", 108, 252))
             if a.leaves() > 1 { out.push(aside(.Turn, a.turn_label(), 342, 252)) }
             out
         }
-        .Plan => [row(.Who, "", "", 322, 46, 116, 92, 0), row(.Hard, "", "", 322, 146, 116, 20, 0), row(.Descend, "GO DOWN", "", 332, 180, 96, 28, 0), aside(.Back, "back", 42, 247)]
-        .Pause => [link(.Resume, "Continue", 24, 62), link(.Guide, "Monsters", 24, 92), link(.Settings, "Settings", 24, 122), link(.Restart, if a.sure == 3 && a.at == 3 { "Really?" } else { "Start over" }, 24, 152), link(.Quit, if a.sure == 4 && a.at == 4 { "Really?" } else { "Give up" }, 24, 182)]
+        .Plan => [
+            row(.Who, "", "", 322, 46, 116, 92, 0), row(.Hard, "", "", 322, 146, 116, 20, 0),
+            row(.Descend, "GO DOWN", "", 332, 180, 96, 28, 0), aside(.Back, "back", 42, 247)
+        ]
+        .Pause => [
+            link(.Resume, "Continue", 24, 62), link(.Guide, "Monsters", 24, 92), link(.Settings, "Settings", 24, 122),
+            link(.Restart, if a.sure == 3 && a.at == 3 { "Really?" } else { "Start over" }, 24, 152),
+            link(.Quit, if a.sure == 4 && a.at == 4 { "Really?" } else { "Give up" }, 24, 182)
+        ]
         .Settings => [
-            row(.Music, "Music", "", 90, 62, 300, 24, 0), row(.Effects, "Sounds", "", 90, 90, 300, 24, 0), row(.Shake, "Screen shake", if a.save.shake { "on" } else { "off" }, 90, 118, 300, 24, 0)
-            row(.Numbers, "Damage numbers", if a.save.numbers { "on" } else { "off" }, 90, 146, 300, 24, 0), row(.Full, "Full screen", "", 90, 174, 300, 24, 0), aside(.Back, "back", 90, 247)
+            row(.Music, "Music", "", 90, 62, 300, 24, 0), row(.Effects, "Sounds", "", 90, 90, 300, 24, 0),
+            row(.Shake, "Screen shake", if a.save.shake { "on" } else { "off" }, 90, 118, 300, 24, 0)
+            row(.Numbers, "Damage numbers", if a.save.numbers { "on" } else { "off" }, 90, 146, 300, 24, 0),
+            row(.Full, "Full screen", "", 90, 174, 300, 24, 0), aside(.Back, "back", 90, 247)
         ]
         .Guide => [aside(.Back, "back", 60, 247), aside(.Turn, a.turn_label(), 390, 247)]
         .Keys => [aside(.Back, "back", 60, 247), aside(.Guide, "Monsters", 372, 247)]
@@ -216,8 +256,10 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
     a.was = input.held
     a.clock += dt
     a.t += dt
-    // Where the mouse is when the page opens is nobody's choice.
-    let moved = a.clock > 0.1 && std.f32.abs(input.mx - a.mx) + std.f32.abs(input.my - a.my) > 0.5 && input.held & STICK == 0
+    // Ignore the pointer position the page starts with.
+    let moved = a.clock > 0.1 && std.f32.abs(
+        input.mx - a.mx
+    ) + std.f32.abs(input.my - a.my) > 0.5 && input.held & STICK == 0
     a.mx = input.mx
     a.my = input.my
     a.pad = input.held & STICK != 0
@@ -232,13 +274,29 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
     let u = (a.mx / GRAIN).to_i32()
     let v = (a.my / GRAIN).to_i32()
     for i in 0..rows.len() {
-        if u < rows[i].x - 3 || v < rows[i].y - 2 || u >= rows[i].x + rows[i].w + 3 || v >= rows[i].y + rows[i].h + 2 { continue }
+        if u < rows[i].x - 3 || v < rows[i].y - 2 || u >= rows[i].x + rows[i].w + 3 || v >= rows[i].y + rows[i].h + 2 {
+            continue
+        }
         over = true
         if (moved || press & FIRE != 0) && a.at != i { a.at = i; cues |= MOVE }
     }
     let item = rows[a.at].item
-    if press & (LEFT | SHOOT_LEFT | RIGHT | SHOOT_RIGHT) != 0 && item is .Music | .Effects | .Shake | .Numbers | .Who | .Hard { return cues | a.turn(item, press & (RIGHT | SHOOT_RIGHT) != 0) }
-    let way = if press & (UP | SHOOT_UP) != 0 { (0i32, -1i32) } else if press & (DOWN | SHOOT_DOWN) != 0 { (0i32, 1i32) } else if press & (LEFT | SHOOT_LEFT) != 0 { (-1i32, 0i32) } else if press & (RIGHT | SHOOT_RIGHT) != 0 { (1i32, 0i32) } else { (0i32, 0i32) }
+    if press & (
+        LEFT | SHOOT_LEFT | RIGHT | SHOOT_RIGHT
+    ) != 0 && item is .Music | .Effects | .Shake | .Numbers | .Who | .Hard {
+        return cues | a.turn(item, press & (RIGHT | SHOOT_RIGHT) != 0)
+    }
+    let way = if press & (UP | SHOOT_UP) != 0 {
+        (0i32, -1i32)
+    } else if press & (DOWN | SHOOT_DOWN) != 0 {
+        (0i32, 1i32)
+    } else if press & (LEFT | SHOOT_LEFT) != 0 {
+        (-1i32, 0i32)
+    } else if press & (RIGHT | SHOOT_RIGHT) != 0 {
+        (1i32, 0i32)
+    } else {
+        (0i32, 0i32)
+    }
     if way.0 != 0 || way.1 != 0 {
         let to = beside(rows, a.at, way.0, way.1)
         if to != a.at { a.at = to; cues |= MOVE }
@@ -250,7 +308,7 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
         if press & FIRE != 0 && over {
             let x = rows[a.at].x
             let w = rows[a.at].w
-            // Straight to where it was clicked, or to the side with the arrow.
+            // Clicking sets the value directly; the arrows step it.
             let loud = std.num.clamp((u - x - w + 100) / 10 + 1, 0, 10).to_u64()
             match item {
                 .Music => { a.save.music = loud; a.keep(); return cues | MOVE }
@@ -259,12 +317,15 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
                 _ => {}
             }
         }
-        return cues | match rows[a.at].item { .Music | .Effects | .Shake | .Numbers | .Who | .Hard => a.turn(rows[a.at].item, true), _ => a.press(rows[a.at].item, n) }
+        return cues | match rows[a.at].item {
+            .Music | .Effects | .Shake | .Numbers | .Who | .Hard => a.turn(rows[a.at].item, true),
+            _ => a.press(rows[a.at].item, n)
+        }
     }
     cues
 }
 
-/// What is next to something on the screen, in the direction of a key. In a list, one goes round from the end to the start.
+/// The nearest entry from `at` in the direction of a key. Lists wrap around.
 priv fn beside(rows: [Row], at: u64, dx: i32, dy: i32) -> u64 {
     let best: i32 = 100000
     let to = at
@@ -275,12 +336,16 @@ priv fn beside(rows: [Row], at: u64, dx: i32, dy: i32) -> u64 {
         let u = rows[i].x * 2 + rows[i].w - x
         let v = rows[i].y * 2 + rows[i].h - y
         let along = u * dx + v * dy
-        // What is above or below is not to the side.
+        // Skip entries that overlap horizontally.
         if dx > 0 && rows[i].x < rows[at].x + rows[at].w { continue }
         if dx < 0 && rows[i].x + rows[i].w > rows[at].x { continue }
         if along <= 0 { continue }
-        // Edges that overlap are not to the side at all.
-        let side = if dy != 0 { std.num.max(std.num.max(rows[at].x - rows[i].x - rows[i].w, rows[i].x - rows[at].x - rows[at].w), 0) * 2 } else { std.num.max(std.num.max(rows[at].y - rows[i].y - rows[i].h, rows[i].y - rows[at].y - rows[at].h), 0) * 2 }
+        // Entries whose edges overlap are not beside each other.
+        let side = if dy != 0 {
+            std.num.max(std.num.max(rows[at].x - rows[i].x - rows[i].w, rows[i].x - rows[at].x - rows[at].w), 0) * 2
+        } else {
+            std.num.max(std.num.max(rows[at].y - rows[i].y - rows[i].h, rows[i].y - rows[at].y - rows[at].h), 0) * 2
+        }
         let far = along * 4 + side * 8 + (u * dy).abs() / 4 + (v * dx).abs() / 4
         if far < best { best = far; to = i }
     }
@@ -299,13 +364,19 @@ priv fn App.back(mut a: App) -> u32 {
 
 priv fn cycle(x: u64, n: u64, up: bool) -> u64 { if up { (x + 1) % n } else { (x + n - 1) % n } }
 
-/// Changes the value of a line, up or down.
+/// Steps a setting up or down.
 priv fn App.turn(mut a: App, item: Item, up: bool) -> u32 {
     match item {
         .Who => { a.hero = cycle(a.hero, 4, up) }
         .Hard => { a.level = cycle(a.level, 3, up); a.look_ahead() }
-        .Music => { a.save.music = if up { std.num.min(a.save.music + 1, 10) } else { std.num.max(a.save.music, 1) - 1 }; a.keep() }
-        .Effects => { a.save.effects = if up { std.num.min(a.save.effects + 1, 10) } else { std.num.max(a.save.effects, 1) - 1 }; a.keep() }
+        .Music => {
+            a.save.music = if up { std.num.min(a.save.music + 1, 10) } else { std.num.max(a.save.music, 1) - 1 }
+            a.keep()
+        }
+        .Effects => {
+            a.save.effects = if up { std.num.min(a.save.effects + 1, 10) } else { std.num.max(a.save.effects, 1) - 1 }
+            a.keep()
+        }
         .Shake => { a.save.shake = !a.save.shake; a.keep() }
         .Numbers => { a.save.numbers = !a.save.numbers; a.keep() }
         _ => { return 0 }
@@ -317,7 +388,7 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
     match item {
         .Card => { if n == a.which && !a.run.empty { a.go(.Plan) } else { a.asks.push(ASK_LOAD | (n.to_u32() << 8)) } }
         .Keys => { a.go(.Keys) }
-        // It is the last line of every page, wherever that is.
+        // The page button is always the last entry on a page.
         .Turn => { a.leaf = (a.leaf + 1) % a.leaves(); a.at = a.rows().len() - 1 }
         .Descend => {
             if !a.save.open(a.hero) || a.run.empty { return DENY }
@@ -327,7 +398,7 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
         .Folder => { a.asks.push(ASK_FOLDER) }
         .Github => { a.asks.push(ASK_GITHUB) }
         .Samples => {
-            // At the one that is open.
+            // Open the guide at the current monster.
             a.leaf = if a.run.empty { 0 } else { a.which / PER_LEAF }
             a.go(.Samples)
             if !a.run.empty { a.at = a.which % PER_LEAF }
@@ -338,7 +409,7 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
         .Full => { a.asks.push(ASK_FULL) }
         .Back => { return a.back() }
         .Resume => { a.screen = .Play }
-        // A run is not thrown away by a slip of the hand.
+        // Restart and Quit need a second press.
         .Restart | .Quit => {
             if a.sure != a.at { a.sure = a.at; return MOVE }
             a.note()
@@ -349,14 +420,14 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
     PRESS
 }
 
-/// Asks the page to keep what is worth keeping.
+/// Asks the page to save.
 priv fn App.keep(mut a: App) {
     if a.save.open(a.hero) { a.save.hero = a.hero }
     a.save.level = a.level
     a.asks.push(ASK_SAVE)
 }
 
-/// Writes down how the run went, once.
+/// Records the finished run, once.
 priv fn App.note(mut a: App) {
     if a.tally.is_some() { return }
     let tally = Tally { record: false, heroes: [] }
@@ -364,8 +435,23 @@ priv fn App.note(mut a: App) {
     let r = a.run.stage
     a.save.kills += a.run.kills
     if a.run.flawless { a.save.clean += 1 }
-    let by = if r == Stage.Won { a.run.survey.title(a.run.floor.boss) } else if r != Stage.Dead { "gave up" } else if a.run.bang.len() > 0 { a.run.bang.clone() } else { a.run.survey.title(a.run.blame) }
-    if r is .Won | .Dead { tally.record = a.save.record(Entry { won: r == Stage.Won, seconds: a.run.time.to_u64(), hero: a.run.hero.ch, level: a.level, project: a.run.name.clone(), by }) }
+    let by = if r == Stage.Won {
+        a.run.survey.title(a.run.floor.boss)
+    } else if r != Stage.Dead {
+        "gave up"
+    } else if a.run.bang.len() > 0 {
+        a.run.bang.clone()
+    } else {
+        a.run.survey.title(a.run.blame)
+    }
+    if r is .Won | .Dead {
+        tally.record = a.save.record(
+            Entry {
+                won: r == Stage.Won, seconds: a.run.time.to_u64(), hero: a.run.hero.ch, level: a.level,
+                project: a.run.name.clone(), by
+            }
+        )
+    }
     for i in 0..4u64 { if !had[i] && a.save.open(i) { tally.heroes.push(i) } }
     a.tally = .Some(move tally)
     a.keep()
@@ -381,30 +467,52 @@ priv fn App.play(mut a: App, dt: f32, input: Input, press: u32) -> u32 {
     a.big_map = input.held & MAP != 0
     if over {
         a.note()
-        // Out into the light, unless somebody has seen that before.
-        if a.run.stage == Stage.Won && a.run.t > 1.8 && a.run.t < DAYLIGHT && press & (FIRE | DASH | ENTER) != 0 { a.run.t = DAYLIGHT; return PRESS }
-        // Not at once: somebody who is still shooting wants to see what happened.
-        if a.run.t > (if a.run.stage == Stage.Won { DAYLIGHT + 1.2 } else { 1.4 }) && press & (FIRE | DASH | ENTER) != 0 { a.descend(); return PRESS }
+        // Show the ending scene, unless it has been seen before.
+        if a.run.stage == Stage.Won && a.run.t > 1.8 && a.run.t < DAYLIGHT && press & (FIRE | DASH | ENTER) != 0 {
+            a.run.t = DAYLIGHT
+            return PRESS
+        }
+        // Wait a moment, so a player who is still shooting sees the result.
+        if a.run.t > (
+            if a.run.stage == Stage.Won { DAYLIGHT + 1.2 } else { 1.4 }
+        ) && press & (FIRE | DASH | ENTER) != 0 {
+            a.descend()
+            return PRESS
+        }
     }
     let cues = a.run.step(dt, input)
     a.introduce(dt)
     cues
 }
 
-/// Why anybody goes down there. A key for every letter; whoever is in a hurry jumps.
+/// The intro story. Any key skips ahead.
 priv fn App.tale(mut a: App, dt: f32, press: u32) -> u32 {
-    if a.t > TOLD || (a.t > 0.3 && press & (FIRE | DASH | ENTER | BACK) != 0) { a.screen = .Play; a.t = 0.0; return WHOOSH }
+    if a.t > TOLD || (a.t > 0.3 && press & (FIRE | DASH | ENTER | BACK) != 0) {
+        a.screen = .Play
+        a.t = 0.0
+        return WHOOSH
+    }
     let cues: u32 = 0
-    for i in 0..3u64 { let now = typed(i, a.t); if now > typed(i, a.t - dt) && now % 2 == 1 && now < 24 { cues |= MOVE } }
+    for i in 0..3u64 {
+        let now = typed(i, a.t)
+        if now > typed(i, a.t - dt) && now % 2 == 1 && now < 24 { cues |= MOVE }
+    }
     cues
 }
 
-/// Whoever you have never met says what it is, one at a time.
+/// Shows one new monster's introduction at a time.
 priv fn App.introduce(mut a: App, dt: f32) {
     a.hello -= dt
     if a.hello > 0.0 || a.run.stage != Stage.Play || a.run.beasts.is_empty() { return }
-    // First of all what keeps you alive.
-    if !a.taught { a.taught = true; if a.save.runs < 3 { a.hello = 2.8; a.run.tell("${if a.pad { "A" } else { "SPACE" }} to dash: nothing can hit you while you do"); return } }
+    // Health is explained first.
+    if !a.taught {
+        a.taught = true
+        if a.save.runs < 3 {
+            a.hello = 2.8
+            a.run.tell("${if a.pad { "A" } else { "SPACE" }} to dash: nothing can hit you while you do")
+            return
+        }
+    }
     for b in a.run.beasts {
         if b.age < -0.3 || b.made_by > 0 || b.copy > 0 { continue }
         let bit: u64 = 1

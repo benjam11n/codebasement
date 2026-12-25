@@ -1,54 +1,80 @@
-// The finished page in the three kinds of browsers there are: Chrome, Firefox and Safari.
+// Loads the built page in Chromium, Firefox and WebKit, headless and muted.
 //   npx playwright install chromium firefox webkit
-//   npm run browsers
-// It is not a .test.ts because it needs those. No window opens, and the sound is off.
+//   npm run browsers [chromium|firefox|webkit ...]
+// Not a .test.ts file, because it needs the Playwright browsers.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium, firefox, webkit } from 'playwright'
 
-const page_at = new URL('../codebasement.html', import.meta.url).href, PLAN = 6
-const only = process.argv.slice(2)
-for (const kind of [chromium, firefox, webkit].filter(k => !only.length || only.includes(k.name()))) {
-  const name = kind.name()
-  const browser = await kind.launch()
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), wrong: string[] = []
-  page.on('pageerror', e => wrong.push(e.message)); page.on('console', m => { if (m.type() === 'error') wrong.push(m.text()) })
-  await page.addInitScript(() => { if (!localStorage.getItem('codebasement.muted')) localStorage.setItem('codebasement.muted', '1') })
-  const press = async (key: string) => { await page.keyboard.down(key); await page.waitForTimeout(80); await page.keyboard.up(key); await page.waitForTimeout(80) }
-  const until = (what: string) => page.waitForFunction(what, null, { timeout: 15000 })
-  const began = performance.now()
-  await page.goto(page_at)
-  await until('game !== null && last > 0')
-  const ready = Math.round(performance.now() - began)
+const PAGE_URL = new URL('../codebasement.html', import.meta.url).href
+const PLAN = 6
+const chosen = process.argv.slice(2)
 
-  // Every sound is written, by the second copy of the game.
-  await until('band !== null && heard.filter(Boolean).length === SOUNDS')
-  // There is a picture, and it is not one colour.
-  assert.ok(await page.evaluate<number>('new Set(new Uint32Array(rawInk.getImageData(0, 0, PW, PH).data.buffer)).size') > 40, `${name}: no picture`)
+for (const type of [chromium, firefox, webkit].filter(t => !chosen.length || chosen.includes(t.name()))) {
+  const name = type.name()
+  const browser = await type.launch()
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
+  page.on('console', m => {
+    if (m.type() === 'error') errors.push(m.text())
+  })
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('codebasement.muted')) localStorage.setItem('codebasement.muted', '1')
+  })
+  const press = async (key: string) => {
+    await page.keyboard.down(key)
+    await page.waitForTimeout(80)
+    await page.keyboard.up(key)
+    await page.waitForTimeout(80)
+  }
+  const until = (condition: string) => page.waitForFunction(condition, null, { timeout: 15000 })
+  const started = performance.now()
+  await page.goto(PAGE_URL)
+  await until('game !== null && lastFrame > 0')
+  const readyMs = Math.round(performance.now() - started)
 
-  // Down into an example, past the story, and a few seconds of play.
-  await page.evaluate('answer(ASK_LOAD | 1 << 8)')
-  assert.equal(await page.evaluate('blood.app_state(game, 11)'), PLAN)
-  await press('Enter'); await page.waitForTimeout(500); await press('Enter')
+  // The worker renders every sound.
+  await until('worker !== null && soundData.filter(Boolean).length === SOUNDS')
+  const colours = await page.evaluate<number>(
+    'new Set(new Uint32Array(frameCtx.getImageData(0, 0, PW, PH).data.buffer)).size',
+  )
+  assert.ok(colours > 40, `${name}: blank canvas`)
+
+  // Open a sample project, skip the story, and let the bot play.
+  await page.evaluate('handleAsk(ASK_LOAD | 1 << 8)')
+  assert.equal(await page.evaluate('blood.app_menu(game)'), PLAN)
+  await press('Enter')
+  await page.waitForTimeout(500)
+  await press('Enter')
   await until('scene() === RUN')
-  await page.evaluate('blood.app_watch(game, 3n, 0, 1, 0)')
-  const slow = await page.evaluate(() => new Promise<number>(done => {
-    const all: number[] = []; let was = performance.now()
-    requestAnimationFrame(function next(now) { all.push(now - was); was = now; all.length < 240 ? requestAnimationFrame(next) : done(all.sort((a, b) => a - b)[120]) })
-  }))
-  // Somebody looks away.
+  await page.evaluate('blood.app_autoplay(game, 3n, 0, 1, 0)')
+  const medianFrameMs = await page.evaluate(
+    () =>
+      new Promise<number>(done => {
+        const times: number[] = []
+        let previous = performance.now()
+        requestAnimationFrame(function next(now) {
+          times.push(now - previous)
+          previous = now
+          times.length < 240 ? requestAnimationFrame(next) : done(times.sort((a, b) => a - b)[120])
+        })
+      }),
+  )
   await page.evaluate("dispatchEvent(new Event('blur'))")
   await until('scene() === WAITING')
 
-  // A folder of somebody's own, and it is still there what they set after they come back.
-  await page.evaluate("under_way() && (blood.app_load(game, 0, 0, 0, 0))")
+  // End the paused run by loading an empty project, so the folder opens right away.
+  await page.evaluate('busy() && blood.app_load(game, 0, 0, 0, 0)')
+  // Open a local folder, then check that settings survive a reload.
   await page.locator('#folder').setInputFiles(fileURLToPath(new URL('../game', import.meta.url)))
   await until("el('toast').textContent.startsWith('game: ')")
-  await page.evaluate("lend([text('music 2\\n')], (a, n) => blood.app_restore(game, a, n)); save()")
+  await page.evaluate("withBytes([utf8('music 2\\n')], (a, n) => blood.app_restore(game, a, n)); save()")
   await page.reload()
-  await until('game !== null && last > 0')
-  assert.equal(await page.evaluate('blood.app_loud(game, 0)'), 2)
-  assert.deepEqual(wrong, [], name)
-  console.log(`${name} ${browser.version()}: fine. Ready after ${ready} ms, ${Math.round(1000 / slow)} pictures a second.`)
+  await until('game !== null && lastFrame > 0')
+  assert.equal(await page.evaluate('blood.app_setting(game, 0)'), 2)
+  assert.deepEqual(errors, [], name)
+  const fps = Math.round(1000 / medianFrameMs)
+  console.log(`${name} ${browser.version()}: ok. Ready in ${readyMs} ms, ${fps} frames per second.`)
   await browser.close()
 }

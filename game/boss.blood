@@ -1,11 +1,13 @@
-/// The longest function of a floor. How it is written decides which of three forms it takes.
+/// Bosses: the longest function on each floor. Its code decides which of the three forms it takes.
 namespace codebasement
 
 @derive(Copy, Eq)
 pub enum Form { Giant, Worm, Eye }
 
 @derive(Copy, Eq)
-pub enum Deed { Walk, Raise, Pound, Crouch, Jump, Hurl, Burst, Whirl, Call, Fade, Coil, Rush, Spit, Beams, Blades, Dying }
+pub enum Deed {
+    Walk, Raise, Pound, Crouch, Jump, Hurl, Burst, Whirl, Call, Fade, Coil, Rush, Spit, Beams, Blades, Dying
+}
 
 pub struct Boss {
     pub form: Form
@@ -23,7 +25,7 @@ pub struct Boss {
     pub clock: f32
     pub flash: f32
     pub gone: f32
-    /// Half of it is gone, and it has noticed.
+    /// Set once it is below half health.
     pub angry: bool
     pub mark: Point
     pub turn: f32
@@ -31,33 +33,36 @@ pub struct Boss {
     wait: f32
     drip: f32
     marks: u64
-    // The giant.
+    // Giant state.
     pub body: Body
     pub pose: Pose
-    /// How high it has jumped.
+    /// Jump height.
     pub z: f32
     pub side: u64
     near: Vec<f32>
-    // The worm: where its head has been, and which way it goes.
+    // Worm state: the head's past positions, and its heading.
     pub trail: Vec<Point>
     pub heading: f32
-    // The eye: how whole each plate is, how far out they are, and how far they have turned.
+    // Eye state: each plate's health, distance and rotation.
     pub plates: Vec<f32>
     pub reach: f32
     pub spin: f32
     pub grow: f32
 }
 
-/// Where to shoot at it.
+/// The point to aim at.
 pub fn Boss.heart(b: Boss) -> Point {
     match b.form { .Giant => Point { x: b.x, y: b.y - 120.0 * b.body.size * 1.6 - b.z }, _ => Point { x: b.x, y: b.y } }
 }
 pub fn Boss.rage(b: Boss) -> f32 { std.f32.clamp(1.0 - b.hp / b.full, 0.0, 1.0) }
 
-/// Whether a function is more about going round than about waiting and choosing.
-fn Run.loopy(r: Run, b: u64) -> bool { let q = r.survey.traits(b); q.loops * 4 + q.lines / 40 > q.waits * 3 + q.ifs / 2 }
+/// Whether a function has more loops than waits and branches.
+fn Run.loopy(r: Run, b: u64) -> bool {
+    let q = r.survey.traits(b)
+    q.loops * 4 + q.lines / 40 > q.waits * 3 + q.ifs / 2
+}
 
-/// Which form fits a floor. The bottom belongs to the giant; the floors above don't have the same twice.
+/// The boss form for a floor. The last floor gets the giant; other floors avoid repeats.
 fn Run.form_at(r: Run, floor: u64, of: u64, own: u64, top: u64) -> Form {
     if floor + 1 == of { return .Giant }
     if r.loopy(if floor == 0 { own } else { top }) == (floor == 0) { .Worm } else { .Eye }
@@ -67,7 +72,7 @@ fn Run.form(r: Run) -> Form { r.form_at(r.depth, r.floors.len(), r.floor.boss, r
 
 pub fn Run.summon_boss(mut r: Run) {
     let block = r.floor.boss
-    // A short function says everything more than once, or it would have holes.
+    // Repeat short functions so the body has no gaps.
     let text: Vec<u8> = []
     while text.len() < 2600 {
         for c in r.survey.code(block) { text.push(c) }
@@ -76,47 +81,84 @@ pub fn Run.summon_boss(mut r: Run) {
     let script = Script.read(text.view_of())
     let traits = r.survey.traits(block)
     let form = r.form()
-    let body = if form == Form.Giant { Body.new(std.num.clamp(script.inks.len(), 1700, 2400)) } else { Body { size: 1.0, slots: [], joints: [], sx: [], sy: [], layers: 1 } }
+    let body = if form == Form.Giant {
+        Body.new(std.num.clamp(script.inks.len(), 1700, 2400))
+    } else {
+        Body { size: 1.0, slots: [], joints: [], sx: [], sy: [], layers: 1 }
+    }
     let k = body.size
     let y = if form == Form.Giant { MID_Y + 10.0 } else { MID_Y - 60.0 }
-    // Longer functions last longer, but nobody fights a whole afternoon.
-    let base: f32 = if r.floors.len() == 1 { 420.0 } else if r.depth + 1 == r.floors.len() { if r.floors.len() == 2 { 640.0 } else { 860.0 } } else { [250.0f32, 400.0, 400.0][r.depth] }
-    let hp = base * (0.9 + 0.2 * std.f32.min(traits.lines.to_f32() / 200.0, 1.0)) * r.level.tough() * if form == Form.Eye { 0.86 } else { 1.0 }
+    // Longer functions get more health, within limits.
+    let base: f32 = if r.floors.len() == 1 {
+        420.0
+    } else if r.depth + 1 == r.floors.len() {
+        if r.floors.len() == 2 { 640.0 } else { 860.0 }
+    } else {
+        [250.0f32, 400.0, 400.0][r.depth]
+    }
+    let hp = base * (
+        0.9 + 0.2 * std.f32.min(traits.lines.to_f32() / 200.0, 1.0)
+    ) * r.level.tough() * if form == Form.Eye {
+        0.86
+    } else {
+        1.0
+    }
     let lines = script.lines.len()
     let left = script.length
     let b = Boss {
-        form, block, traits, script, alive: Vec.filled(lines, true), left, hp, full: hp, x: MID_X, y, deed: .Walk, t: 0.0, clock: 0.0, flash: 0.0, gone: 0.0, angry: false
+        form, block, traits, script, alive: Vec.filled(lines, true), left, hp, full: hp, x: MID_X, y, deed: .Walk,
+        t: 0.0, clock: 0.0, flash: 0.0, gone: 0.0, angry: false
         mark: Point { x: 0.0, y: 0.0 }, turn: 0.0, last: 9, wait: 1.2, drip: 0.0, marks: 0, body
         pose: Pose {
-            x: MID_X, floor: y, crouch: 0.0, lean: 0.0, nod: 0.0, hands: [Point { x: MID_X + 170.0 * k, y: y - 116.0 * k }, Point { x: MID_X - 170.0 * k, y: y - 116.0 * k }]
-            feet: [Point { x: MID_X + ANKLE.x * k, y: y + ANKLE.y * k }, Point { x: MID_X - ANKLE.x * k, y: y + ANKLE.y * k }]
+            x: MID_X, floor: y, crouch: 0.0, lean: 0.0, nod: 0.0,
+            hands: [Point { x: MID_X + 170.0 * k, y: y - 116.0 * k }, Point { x: MID_X - 170.0 * k, y: y - 116.0 * k }]
+            feet: [
+                Point { x: MID_X + ANKLE.x * k, y: y + ANKLE.y * k },
+                Point { x: MID_X - ANKLE.x * k, y: y + ANKLE.y * k }
+            ]
         }
-        z: 0.0, side: 0, near: Vec.filled(lines, 0.0f32), trail: [], heading: 0.0, plates: Vec.filled(PLATES, PLATE), reach: 84.0, spin: 0.0, grow: 0.0
+        z: 0.0, side: 0, near: Vec.filled(lines, 0.0f32), trail: [], heading: 0.0, plates: Vec.filled(PLATES, PLATE),
+        reach: 84.0, spin: 0.0, grow: 0.0
     }
     if form == Form.Giant { let p = b.pose; b.body.place(p) }
-    if form == Form.Worm { for i in 0..150u64 { b.trail.push(Point { x: MID_X + (i.to_f32() - 150.0) * 3.0 * 0.9, y: y + 26.0 * std.f32.sin(i.to_f32() * 0.09) }) } }
+    if form == Form.Worm {
+        for i in 0..150u64 {
+            b.trail.push(
+                Point { x: MID_X + (i.to_f32() - 150.0) * 3.0 * 0.9, y: y + 26.0 * std.f32.sin(i.to_f32() * 0.09) }
+            )
+        }
+    }
     r.boss = .Some(move b)
 }
 
-/// Whether a shot at `(x, y)` touches it, and if so whether that hurts.
+/// Whether a shot at `(x, y)` touches the boss, and if so whether it does damage.
 pub fn Run.boss_hit(mut r: Run, x: f32, y: f32, size: f32) -> Option<bool> {
     let .Some(b) = r.boss.take() else { return .None }
     let hit: Option<bool> = .None
     if b.deed != Deed.Dying && b.gone < 0.5 {
-        hit = match b.form { .Giant => b.touch_giant(x, y, size), .Worm => b.touch_worm(x, y, size), .Eye => b.touch_eye(x, y, size) }
+        hit = match b.form {
+            .Giant => b.touch_giant(x, y, size), .Worm => b.touch_worm(x, y, size), .Eye => b.touch_eye(x, y, size)
+        }
     }
     r.boss = .Some(move b)
     hit
 }
 
-/// Hurts it. The nearest lines come off, so that as much of the code is left as of its health.
+/// Damages the boss. The nearest lines fall off, so the remaining code matches the remaining health.
 pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
     let .Some(b) = r.boss.take() else { return 0 }
     let before = b.hp
     b.hp -= power
     b.flash = 1.0
     r.spray(x, y, 5, 170.0, GOLD)
-    if r.pips.len() < 60 { r.pips.push(Pip { x: x + r.dice.between(-8.0, 8.0), y: y - 10.0, n: std.f32.round(power * 10.0).to_u32(), age: 0.0, crit: power > r.kit.damage * 2.5 }) }
+    if r.pips.len() < 60 {
+        r.pips.push(
+            Pip {
+                x: x + r.dice.between(-8.0, 8.0), y: y - 10.0, n: std.f32.round(power * 10.0).to_u32(), age: 0.0,
+                crit: power > r.kit.damage * 2.5
+            }
+        )
+    }
     if b.form == Form.Giant { b.measure(x, y) }
     let goal = (b.script.length.to_f32() * std.f32.max(b.hp / b.full, 0.0)).to_u64()
     while b.left > goal {
@@ -129,9 +171,11 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
         r.shed(b, best, x, y)
     }
     let cues = HIT
-    // Hurting it charges your command, a fifth at a time.
+    // Damage charges the player's command, a fifth at a time.
     let fifth = b.full * 0.2
-    if (std.f32.max(b.hp, 0.0) / fifth).to_u64() < (before / fifth).to_u64() && b.hp > 0.0 { r.charge = std.num.min(r.charge + 1, r.tool.needs()) }
+    if (std.f32.max(b.hp, 0.0) / fifth).to_u64() < (before / fifth).to_u64() && b.hp > 0.0 {
+        r.charge = std.num.min(r.charge + 1, r.tool.needs())
+    }
     if !b.angry && b.hp < b.full * 0.5 && b.hp > 0.0 {
         b.angry = true
         r.shake = 1.0
@@ -155,13 +199,16 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
     cues
 }
 
-/// The letters of a line fly off, from where they were or from where it was hit.
+/// Throws the characters of a line off the boss, from their place or from the hit point.
 fn Run.shed(mut r: Run, b: Boss, line: u64, x: f32, y: f32) {
     let l = b.script.lines[line]
     for i in l.from..l.to {
         if r.dice.roll() < 0.35 { continue }
         let ink = b.script.inks[i]
-        if b.form == Form.Giant { let s = i % b.body.slots.len(); r.letter_at(b.body.sx[s], std.f32.max(b.body.sy[s], MID_Y - 170.0), ink.ch, ink.hue, 150.0) }
+        if b.form == Form.Giant {
+            let s = i % b.body.slots.len()
+            r.letter_at(b.body.sx[s], std.f32.max(b.body.sy[s], MID_Y - 170.0), ink.ch, ink.hue, 150.0)
+        }
         else { r.letter_at(x, y, ink.ch, ink.hue, 170.0) }
     }
 }
@@ -172,12 +219,14 @@ pub fn Run.fight_boss(mut r: Run, dt: f32) -> u32 {
     b.clock += dt
     b.flash = chase(b.flash, 0.0, 13.0, dt)
     if b.deed == Deed.Dying && b.t > 1.3 { return r.burst(b) }
-    let cues = match b.form { .Giant => r.run_giant(mut b, dt), .Worm => r.run_worm(mut b, dt), .Eye => r.run_eye(mut b, dt) }
+    let cues = match b.form {
+        .Giant => r.run_giant(mut b, dt), .Worm => r.run_worm(mut b, dt), .Eye => r.run_eye(mut b, dt)
+    }
     r.boss = .Some(move b)
     cues
 }
 
-/// The end of a boss: everything it was made of comes down.
+/// Boss death: all of its characters fall.
 fn Run.burst(mut r: Run, b: Boss) -> u32 {
     let n = b.script.inks.len()
     for i in 0..1500u64 {
@@ -197,13 +246,15 @@ fn Run.burst(mut r: Run, b: Boss) -> u32 {
     r.rooms += 1
     if r.wounds == r.before { r.flawless = true; r.clean += 1; r.praise = 2.5 }
     r.floor.chambers[r.room].done = true
-    // Your last shot can come too late.
+    // A last shot can land after the player has died.
     if r.stage == Stage.Dead { return SLAM | FALL }
     if r.depth + 1 < r.floors.len() {
         r.pairs += 1
         let first = r.find(.None)
         if first is .Some(a) { r.gifts.push(gift(.Box, a, MID_X - 100.0, MID_Y + 30.0, r.pairs, 0)) }
-        if first is .Some(_) { if r.find(first) is .Some(c) { r.gifts.push(gift(.Box, c, MID_X + 100.0, MID_Y + 30.0, r.pairs, 0)) } }
+        if first is .Some(_) {
+            if r.find(first) is .Some(c) { r.gifts.push(gift(.Box, c, MID_X + 100.0, MID_Y + 30.0, r.pairs, 0)) }
+        }
         r.gifts.push(gift(.Heart, 0, MID_X, MID_Y + 74.0, 0, 0))
         r.drop(b.x, b.y, 4)
         r.charge = r.tool.needs()
@@ -215,16 +266,20 @@ fn Run.burst(mut r: Run, b: Boss) -> u32 {
     SLAM | FALL | WON
 }
 
-/// Changes what it is doing. A break between two things gets shorter the less is left of it.
+/// Switches to another action. Pauses between actions get shorter as its health drops.
 fn Run.next(mut r: Run, mut b: Boss, next: Deed) {
     if next == b.deed { return }
-    if next == Deed.Walk { b.wait = (if b.form == Form.Giant { mix(1.4, 0.95, b.rage()) } else { mix(1.15, 0.6, b.rage()) }) * r.dice.between(0.8, 1.2) }
+    if next == Deed.Walk {
+        b.wait = (
+            if b.form == Form.Giant { mix(1.4, 0.95, b.rage()) } else { mix(1.15, 0.6, b.rage()) }
+        ) * r.dice.between(0.8, 1.2)
+    }
     b.deed = next
     b.t = 0.0
     b.drip = 0.0
 }
 
-/// One of the things it can do, but not the same as last time.
+/// Picks one of the allowed actions, avoiding the previous one.
 fn Run.choose(mut r: Run, mut b: Boss, can: [Deed]) -> Deed {
     let k = r.dice.pick(can.len())
     if k == b.last { k = (k + 1) % can.len() }
@@ -234,13 +289,17 @@ fn Run.choose(mut r: Run, mut b: Boss, can: [Deed]) -> Deed {
     can[k]
 }
 
-/// Calls two functions that it really uses, or else two from its file.
+/// Spawns two functions the boss calls, or else two from its file.
 fn Run.help(mut r: Run, block: u64) -> u32 {
     let who: Vec<u64> = []
-    for l in r.survey.links { if l.block == block && l.target != block && r.survey.blocks[l.target].lines() < 60 { who.push(l.target) } }
+    for l in r.survey.links {
+        if l.block == block && l.target != block && r.survey.blocks[l.target].lines() < 60 { who.push(l.target) }
+    }
     if who.len() < 2 {
         let f = r.survey.blocks[block].file
-        for k in r.survey.files[f].first..r.survey.files[f].last { if k != block && r.survey.lively(k) && r.survey.blocks[k].lines() < 60 { who.push(k) } }
+        for k in r.survey.files[f].first..r.survey.files[f].last {
+            if k != block && r.survey.lively(k) && r.survey.blocks[k].lines() < 60 { who.push(k) }
+        }
     }
     if who.is_empty() { return 0 }
     for _ in 0..2u64 { let k = r.dice.pick(who.len()); r.spawn(who[k]) }

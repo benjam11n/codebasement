@@ -1,4 +1,4 @@
-/// The classic 5 by 7 pixel letters. Each is five columns, lowest bit on top.
+/// A 5 by 7 pixel font. Each character is five columns, lowest bit at the top.
 namespace codebasement
 
 pub const WIDE: i32 = 6
@@ -39,7 +39,7 @@ const COLUMNS: [u8; 475] = [
     0x00, 0x41, 0x36, 0x08, 0x00, 0x02, 0x01, 0x02, 0x04, 0x02,
 ]
 
-/// Column `x` (0 to 4) of a character. Anything outside printable ASCII is a full block.
+/// Column `x` (0 to 4) of a character. Characters outside printable ASCII are a full block.
 @inline(always)
 pub fn column(ch: u8, x: u64) -> u8 {
     if ch < 32 || ch > 126 { return 0x7f }

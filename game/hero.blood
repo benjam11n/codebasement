@@ -1,8 +1,8 @@
-/// You: walking, dashing, shooting, and getting hurt.
+/// The player: movement, dashing, shooting and taking damage.
 namespace codebasement
 
 const BODY: f32 = 9.0
-/// How close a shot has to come to hurt you. Less than you look.
+/// Hitbox radius of the player. Smaller than the sprite.
 const HURTS: f32 = 5.5
 
 fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
@@ -21,7 +21,14 @@ fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
         m.vx = gx * 780.0
         m.vy = gy * 780.0
         m.safe = std.f32.max(m.safe, 0.26)
-        for k in 0..8u64 { r.sparks.push(Spark { x: m.x, y: m.y + 8.0, vx: -gx * 60.0 + (k.to_f32() - 3.5) * 14.0, vy: -gy * 60.0 - 10.0, life: 0.3, colour: PALE }) }
+        for k in 0..8u64 {
+            r.sparks.push(
+                Spark {
+                    x: m.x, y: m.y + 8.0, vx: -gx * 60.0 + (k.to_f32() - 3.5) * 14.0, vy: -gy * 60.0 - 10.0, life: 0.3,
+                    colour: PALE
+                }
+            )
+        }
         cues |= WHOOSH
     }
     if m.dash <= 0.0 {
@@ -37,19 +44,28 @@ fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
         m.y = p.y
     }
     r.me = m
-    if r.steps.len() > 90 { let last = r.steps.len(); let some: Vec<Point> = []; for i in last - 30..last { some.push(r.steps[i]) }; r.steps = move some }
+    if r.steps.len() > 90 {
+        let last = r.steps.len()
+        let some: Vec<Point> = []
+        for i in last - 30..last { some.push(r.steps[i]) }
+        r.steps = move some
+    }
     r.steps.push(Point { x: m.x, y: m.y })
-    // A dash that leaves something burning.
+    // Dash that leaves fire.
     if m.dash > 0.0 && r.kit.trail {
         let far = true
         for p in r.pools { if p.mine && (p.x - m.x) * (p.x - m.x) + (p.y - m.y) * (p.y - m.y) < 400.0 { far = false } }
-        if far && r.pools.len() < 90 { r.pools.push(Pool { x: m.x, y: m.y + 6.0, r: 18.0, life: 2.6, mine: true, from: 0, ch: '^' }) }
+        if far && r.pools.len() < 90 {
+            r.pools.push(Pool { x: m.x, y: m.y + 6.0, r: 18.0, life: 2.6, mine: true, from: 0, ch: '^' })
+        }
     }
-    // A dash that hurts.
+    // Dash that damages.
     if m.dash > 0.0 && r.kit.spikes {
         for i in 0..r.beasts.len() {
             if r.beasts[i].stung > 0.0 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
-            if std.f32.abs(r.beasts[i].x - m.x) < r.beasts[i].r + 10.0 && std.f32.abs(r.beasts[i].y - m.y) < r.beasts[i].r + 10.0 {
+            if std.f32.abs(
+                r.beasts[i].x - m.x
+            ) < r.beasts[i].r + 10.0 && std.f32.abs(r.beasts[i].y - m.y) < r.beasts[i].r + 10.0 {
                 r.beasts[i].stung = 0.4
                 cues |= r.hit(i, r.kit.damage * 2.6, m.x, m.y, false)
             }
@@ -58,7 +74,7 @@ fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
     cues
 }
 
-/// Where the second you is.
+/// Position of the shadow clone.
 pub fn Run.shade(r: Run) -> Point {
     if r.steps.len() < 26 { return Point { x: r.me.x - 24.0, y: r.me.y } }
     r.steps[r.steps.len() - 26]
@@ -66,8 +82,12 @@ pub fn Run.shade(r: Run) -> Point {
 
 fn Run.shoot(mut r: Run, dt: f32, now: Input) -> u32 {
     r.me.load -= dt
-    let ax: f32 = (if now.held & SHOOT_RIGHT != 0 { 1.0 } else { 0.0 }) - (if now.held & SHOOT_LEFT != 0 { 1.0 } else { 0.0 })
-    let ay: f32 = (if now.held & SHOOT_DOWN != 0 { 1.0 } else { 0.0 }) - (if now.held & SHOOT_UP != 0 { 1.0 } else { 0.0 })
+    let ax: f32 = (
+        if now.held & SHOOT_RIGHT != 0 { 1.0 } else { 0.0 }
+    ) - (if now.held & SHOOT_LEFT != 0 { 1.0 } else { 0.0 })
+    let ay: f32 = (
+        if now.held & SHOOT_DOWN != 0 { 1.0 } else { 0.0 }
+    ) - (if now.held & SHOOT_UP != 0 { 1.0 } else { 0.0 })
     let keys = ax != 0.0 || ay != 0.0
     let stick = now.held & STICK != 0
     let dx = if keys { ax } else if stick { now.mx } else { now.mx - r.me.x }
@@ -81,7 +101,7 @@ fn Run.shoot(mut r: Run, dt: f32, now: Input) -> u32 {
     r.fired += 1
     r.volley(at, std.f32.atan2(r.me.aim.y, r.me.aim.x), if r.kit.fifth && r.fired % 5 == 0 { 2.2 } else { 1.0 })
     if r.twin > 0.0 {
-        // The second you aims at the same thing.
+        // The clone aims at the same target.
         let p = r.shade()
         let to = if keys || stick { Point { x: p.x + dx, y: p.y + dy } } else { Point { x: now.mx, y: now.my } }
         r.volley(p, std.f32.atan2(to.y - p.y, to.x - p.x), 0.7)
@@ -95,22 +115,30 @@ fn Run.volley(mut r: Run, from: Point, a: f32, share: f32) {
     if r.kit.behind { r.mine(from, a + 3.14159, share * 0.55) }
 }
 
-/// One of your shots. A little of your own speed goes with it.
+/// Fires a player shot. It inherits part of the player's velocity.
 fn Run.mine(mut r: Run, from: Point, angle: f32, share: f32) {
     let (s, c) = std.f32.sin_cos(angle)
     let crit = false
     for _ in 0..r.kit.crit { if r.dice.roll() < 0.125 { crit = true } }
-    let power = r.kit.damage * share * (if crit { 3.0 } else { 1.0 }) * (if r.force > 0.0 { 2.0 } else { 1.0 }) * if r.kit.rage && r.me.hearts <= 2 { 1.4 } else { 1.0 }
+    let power = r.kit.damage * share * (if crit { 3.0 } else { 1.0 }) * (
+        if r.force > 0.0 { 2.0 } else { 1.0 }
+    ) * if r.kit.rage && r.me.hearts <= 2 {
+        1.4
+    } else {
+        1.0
+    }
     r.darts.push(Dart {
         x: from.x + c * 13.0, y: from.y - 4.0 + s * 13.0, vx: c * 560.0 + r.me.vx * 0.18, vy: s * 560.0 + r.me.vy * 0.18
-        ch: if crit { '!' } else { ';' }, mine: true, life: 0.82 * r.kit.reach, r: 5.0 * r.kit.size * (if share > 2.0 { 1.9 } else { 1.0 }), power, crit, big: false, bounces: if r.kit.bounce { 1 } else { 0 }, pierces: if r.kit.pierce { 1 } else { 0 }
+        ch: if crit { '!' } else { ';' }, mine: true, life: 0.82 * r.kit.reach,
+        r: 5.0 * r.kit.size * (if share > 2.0 { 1.9 } else { 1.0 }), power, crit, big: false,
+        bounces: if r.kit.bounce { 1 } else { 0 }, pierces: if r.kit.pierce { 1 } else { 0 }
         small: false, from: 0, cool: 0.0, turns: if r.kit.back { 2 } else { 0 }, gone: 0.0
     })
 }
 
 pub fn Run.harm(mut r: Run, by: u64, x: f32, y: f32) -> u32 {
     if r.me.safe > 0.0 || r.stage != Stage.Play { return 0 }
-    // Whoever has brought down a boss isn't killed by what still flies.
+    // No damage from leftover shots once the boss is dying.
     if r.boss is .Some(b) { if b.deed == Deed.Dying { return 0 } }
     r.me.safe = 1.15
     r.shake = 1.0
@@ -121,8 +149,15 @@ pub fn Run.harm(mut r: Run, by: u64, x: f32, y: f32) -> u32 {
     let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
     r.me.vx = dx / d * 300.0
     r.me.vy = dy / d * 300.0
-    if r.kit.thorns { let at = Point { x: r.me.x, y: r.me.y }; for i in 0..10u64 { r.mine(at, i.to_f32() * 0.62832, 1.2) } }
-    if r.kit.guard && r.me.guard == 0 { r.me.guard = 3; r.puffs.push(Puff { x: r.me.x, y: r.me.y, r: 60.0, age: 0.0, colour: SHOTS }); return BREAK }
+    if r.kit.thorns {
+        let at = Point { x: r.me.x, y: r.me.y }
+        for i in 0..10u64 { r.mine(at, i.to_f32() * 0.62832, 1.2) }
+    }
+    if r.kit.guard && r.me.guard == 0 {
+        r.me.guard = 3
+        r.puffs.push(Puff { x: r.me.x, y: r.me.y, r: 60.0, age: 0.0, colour: SHOTS })
+        return BREAK
+    }
     r.wounds += 1
     r.blame = by
     r.bang = ""

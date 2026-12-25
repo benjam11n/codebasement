@@ -1,4 +1,4 @@
-/// The colours of the game: dried mud, bone and blood.
+/// The colour palette: mud, bone and blood.
 namespace codebasement
 
 pub const INK: u32 = 0xff09080a
@@ -41,9 +41,9 @@ pub const GRAPE: u32 = 0xffd8628a
 pub const MATRIX: u32 = 0xff63c43f
 pub const STEEL: u32 = 0xffc4a69a
 
-/// The order in which the pixels of a 4 by 4 square light up when it gets brighter.
+/// The order in which the pixels of a 4 by 4 block turn on as brightness rises (ordered dithering).
 const WEAVE: [i32; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
 
-/// Whether a pixel shows, of something that is only partly there.
+/// Whether a pixel is drawn for something partly transparent.
 @inline(always) @overflow(wrap)
 pub fn mesh(x: i32, y: i32, t: f32) -> bool { WEAVE[((y & 3) * 4 + (x & 3)).to_u64()].to_f32() < t * 16.0 }

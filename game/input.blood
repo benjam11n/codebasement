@@ -1,7 +1,7 @@
-/// What the page tells the game, and what the game tells the page.
+/// Values exchanged with the page: input bits, sound cues and music flags. web/page.ts has the same values.
 namespace codebasement
 
-// Keys, as bits.
+// Input bits.
 pub const LEFT: u32 = 1
 pub const RIGHT: u32 = 2
 pub const DASH: u32 = 4
@@ -16,13 +16,13 @@ pub const SHOOT_UP: u32 = 2048
 pub const SHOOT_DOWN: u32 = 4096
 pub const SHOOT_LEFT: u32 = 8192
 pub const SHOOT_RIGHT: u32 = 16384
-/// `mx` and `my` are a direction, from the stick of a game controller, and not a place.
+/// `mx` and `my` are a gamepad stick direction instead of a position.
 pub const STICK: u32 = 32768
 
 @derive(Copy)
 pub struct Input { pub held: u32, pub mx: f32, pub my: f32 }
 
-// What there is to hear. The numbers are places in the list of sounds.
+// Sound cues. Each value's bit position is the sound's index.
 pub const SHOOT: u32 = 1
 pub const HIT: u32 = 2
 pub const POP: u32 = 4
@@ -50,8 +50,8 @@ pub const DENY: u32 = 8388608
 pub const QUACK: u32 = 16777216
 pub const LASER: u32 = 33554432
 pub const LAND: u32 = 67108864
-// Not sounds: what music there should be.
+// Music flags, not sounds.
 pub const BATTLE: u32 = 134217728
 pub const BOSSES: u32 = 268435456
-/// You are nearly dead.
+/// The player is on the last heart.
 pub const FAINT: u32 = 536870912

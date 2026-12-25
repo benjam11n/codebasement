@@ -1,27 +1,30 @@
-/** What the game can do: game/web.blood. A `handle` is what app_open gives; an `at` and its `n` are a place in memory and its length. */
+/**
+ * The wasm exports in game/web.blood. `handle` is the value app_open returns. Buffers are passed as an
+ * address and a length, and functions that fill a buffer return the size they need.
+ */
 interface Game {
   memory: WebAssembly.Memory
   __wasm_call_ctors?(): void
   blood_alloc(bytes: number, align: number): number | bigint
-  blood_free(at: number, bytes: number): void
-  app_open(w: number, h: number, seed: bigint): bigint
-  app_offer(handle: bigint, name: number, n: number, note: number, m: number): void
-  app_load(handle: bigint, source: number, n: number, name: number, m: number): number
-  app_restore(handle: bigint, at: number, n: number): void
-  app_save(handle: bigint, at: number, n: number): number
-  app_frame(handle: bigint, dt: number, held: number, mx: number, my: number, at: number, n: number): number
+  blood_free(address: number, bytes: number): void
+  app_open(width: number, height: number, seed: bigint): bigint
+  app_add_project(handle: bigint, name: number, nameLength: number, note: number, noteLength: number): void
+  app_load(handle: bigint, source: number, sourceLength: number, name: number, nameLength: number): number
+  app_restore(handle: bigint, text: number, length: number): void
+  app_save(handle: bigint, out: number, length: number): number
+  app_frame(handle: bigint, dt: number, held: number, x: number, y: number, pixels: number, length: number): number
   app_ask(handle: bigint): number
-  app_loud(handle: bigint, what: number): number
+  app_setting(handle: bigint, which: number): number
   app_scene(handle: bigint): number
-  app_tone(handle: bigint, what: number): number
-  app_sound(which: number, at: number, n: number): number
-  app_echo(side: number, at: number, n: number): number
-  app_round(song: number): number
-  app_music(song: number, layer: number, bar: number, at: number, n: number): void
+  app_cue(handle: bigint, which: number): number
+  app_sound(which: number, out: number, length: number): number
+  app_reverb(side: number, out: number, length: number): number
+  app_song_length(song: number): number
+  app_music(song: number, layer: number, bar: number, out: number, length: number): void
 }
 
-/** What only tools and tests call: game/probe.blood. */
+/** Exports used only by tests: game/probe.blood. */
 interface Probe {
-  app_watch(handle: bigint, seed: bigint, hero: number, level: number, clumsy: number): void
-  app_state(handle: bigint, what: number): number
+  app_autoplay(handle: bigint, seed: bigint, hero: number, level: number, novice: number): void
+  app_menu(handle: bigint): number
 }

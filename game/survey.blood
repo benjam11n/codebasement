@@ -1,25 +1,26 @@
-/// Reads a whole codebase: its files, the blocks of code in them, and which blocks use which. It goes by indentation and by words, so that it works for most languages.
+/// Parses a codebase into files, blocks of code, and which blocks use which. It works from indentation
+/// and identifiers, so it handles most languages.
 namespace codebasement
 
 @derive(Copy, Eq)
 pub enum Kind { Call, Shape, Rest }
 
-/// Lines `from..to` of a file: a function, a type, or a group of lines that belong together.
+/// Lines `from..to` of a file: a function, a type, or a group of related lines.
 pub struct Block {
     pub file: u64
     pub name: str
     pub kind: Kind
     pub from: u64
     pub to: u64
-    /// Where the name is.
+    /// The line with the name.
     pub sign: u64
-    /// How often other code mentions it, not counting tests.
+    /// Mentions in other code, not counting tests.
     pub uses: u64
-    /// Called by something outside the code, for all we know.
+    /// Probably called from outside the code, like `main` or a framework hook.
     pub special: bool
-    /// Another function has the same shape, whatever the names in it are.
+    /// Another function has the same structure, ignoring names.
     pub copied: bool
-    /// The same number for functions that are written the same way.
+    /// A hash of the structure, equal for functions written the same way.
     form: u64
     /// The next block with the same name, plus 1.
     next: u64
@@ -28,18 +29,18 @@ pub struct Block {
 pub struct Source {
     pub path: str
     pub text: Vec<u8>
-    /// Where each line starts and ends in `text`.
+    /// The offset of each line start in `text`.
     pub starts: Vec<u64>
     pub ends: Vec<u64>
-    /// Blocks `first..last`.
+    /// The file's blocks are `first..last`.
     pub first: u64
     pub last: u64
     pub trial: bool
-    /// How many other files use this one.
+    /// The number of other files that use this one.
     pub users: u64
 }
 
-/// The first place where `block` uses `target`, which lives in another file.
+/// The first place where `block` uses `target`, which is in another file.
 @derive(Copy)
 pub struct Link { pub block: u64, pub line: u64, pub col: u64, pub target: u64 }
 
@@ -49,25 +50,27 @@ pub struct Survey {
     pub links: Vec<Link>
     /// The file where the program starts.
     pub entry: Option<u64>
-    /// What every block is like.
+    /// The traits of each block.
     pub minds: Vec<Traits>
 }
 
-/// How many files may be the one where the program starts.
+/// How many files are considered as the entry point.
 const MOST_FILES: u64 = 48
 const NAMED: [str; 5] = ["fn", "function", "func", "def", "fun"]
 const SHAPES: [str; 9] = ["class", "struct", "enum", "interface", "trait", "type", "impl", "union", "module"]
 const HOLDERS: [str; 4] = ["const", "let", "var", "static"]
-/// Called by something outside the code, so nobody mentioning them means nothing.
+/// Names called from outside the code, so having no callers means nothing.
 const OUTSIDE: [str; 22] = [
-    "main", "default", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "middleware", "setup", "register", "loader",
-    "action", "meta", "metadata", "generateMetadata", "generateStaticParams", "getServerSideProps", "getStaticProps", "config", "handler",
+    "main", "default", "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "middleware", "setup", "register",
+    "loader",
+    "action", "meta", "metadata", "generateMetadata", "generateStaticParams", "getServerSideProps", "getStaticProps",
+    "config", "handler",
 ]
 
-/// A project with nothing in it.
+/// An empty project.
 pub fn Survey.none() -> Survey { Survey { files: [], blocks: [], links: [], entry: .None, minds: [] } }
 
-/// Reads files that were put one after the other, each after a line of byte 1 and its path.
+/// Parses files in the `bundle` format: for each file, byte 1, its path, a newline and its text.
 pub fn Survey.read(all: [u8]) -> Survey {
     let s = Survey.none()
     let i: u64 = 0
@@ -92,7 +95,9 @@ pub fn Survey.read(all: [u8]) -> Survey {
 priv fn Survey.add(mut s: Survey, path: str, text: [u8]) {
     let f = Source {
         path: path.clone(), text: [], starts: [], ends: [], first: s.blocks.len(), last: 0, users: 0
-        trial: path.contains("test") || path.contains("spec.") || path.contains("__mocks__") || path.contains(".stories.")
+        trial: path.contains("test") || path.contains("spec.") || path.contains(
+            "__mocks__"
+        ) || path.contains(".stories.")
     }
     let from: u64 = 0
     for i in 0..text.len() {
@@ -109,7 +114,7 @@ priv fn Survey.add(mut s: Survey, path: str, text: [u8]) {
 
 pub fn Source.line(f: Source, i: u64) -> [u8] { f.text.view_of()[f.starts[i]..f.ends[i]] }
 
-/// How far a line is indented, or none if it is blank.
+/// The indentation of a line, or none if it is blank.
 priv fn depth(l: [u8]) -> Option<u64> {
     let d: u64 = 0
     for c in l {
@@ -128,14 +133,14 @@ priv fn is_note(l: [u8]) -> bool {
     c == '/' || c == '*' || c == '#' || c == '@'
 }
 
-/// Cuts lines `a..b` into blocks. A block starts at the outer indentation, after a blank line, after
-/// something closed, or at a function.
+/// Splits lines `a..b` into blocks. A block starts at the outer indentation level, after a blank line,
+/// after a closing bracket, or at a function.
 priv fn Survey.split(mut s: Survey, file: u64, a: u64, b: u64, inner: bool) {
     let base: u64 = 1000
     let cuts: Vec<u64> = []
     for i in a..b {
         let c = first_char(s.files[file].line(i))
-        // The bracket that closes a class is further out than its methods.
+        // A class's closing bracket is further out than its methods.
         if c == '}' || c == ')' || c == ']' { continue }
         if depth(s.files[file].line(i)) is .Some(d) { base = std.num.min(base, d) }
     }
@@ -173,8 +178,10 @@ priv fn declared(l: [u8], inner: bool) -> Said {
     while i < l.len() && words < 9 {
         let c = l[i]
         if !is_word(c) {
-            if c == '(' && words > 0 && (last_char(l) == '{' || inner) || c == '=' && words > 0 && inner && has(l, "=> {") {
-                // `int add(int a) {`, with no word that says it is a function.
+            if c == '(' && words > 0 && (
+                last_char(l) == '{' || inner
+            ) || c == '=' && words > 0 && inner && has(l, "=> {") {
+                // C-style `int add(int a) {`, with no keyword.
                 let w = l[prior.0..prior.1]
                 if !same(w, "if") && !same(w, "for") && !same(w, "while") && !same(w, "switch") && !same(w, "catch") {
                     said.kind = .Call
@@ -198,7 +205,7 @@ priv fn declared(l: [u8], inner: bool) -> Said {
             let n = e
             while n < l.len() && (l[n] == ' ' || l[n] == '*') { n += 1 }
             if n < l.len() && l[n] == '(' && kind == Kind.Call {
-                // Go puts the receiver first.
+                // Go method receivers come first.
                 while n < l.len() && l[n] != ')' { n += 1 }
                 n = std.num.min(n + 2, l.len())
             }
@@ -234,7 +241,7 @@ pub fn has(l: [u8], what: str) -> bool {
     false
 }
 
-/// What other code calls it: the part after the last dot.
+/// The name callers use: the part after the last dot.
 priv fn short(name: str) -> str {
     let at: u64 = 0
     for i in 0..name.len() { if name.byte(i) == '.' { at = i + 1 } }
@@ -243,14 +250,16 @@ priv fn short(name: str) -> str {
 
 priv fn Survey.push_block(mut s: Survey, file: u64, from: u64, to: u64, inner: bool) {
     let sign = from
-    while sign + 1 < to && (is_note(s.files[file].line(sign)) || depth(s.files[file].line(sign)).is_none()) { sign += 1 }
+    while sign + 1 < to && (is_note(s.files[file].line(sign)) || depth(s.files[file].line(sign)).is_none()) {
+        sign += 1
+    }
     let said = declared(s.files[file].line(sign), inner)
-    // `const save = async (a) =>` can have its arrow on a later line.
+    // `const save = async (a) =>` may have its arrow on a later line.
     if said.holder && said.kind == Kind.Rest && to - sign > 3 {
         for i in sign..std.num.min(sign + 8, to) { if has(s.files[file].line(i), "=> {") { said.kind = .Call } }
     }
     if said.kind == Kind.Shape && to - sign > 60 && !inner {
-        // A long class: its methods are blocks of their own.
+        // In a long class, each method is its own block.
         let deep = depth(s.files[file].line(sign)) ?? 0
         let first = sign + 1
         while first < to && (depth(s.files[file].line(first)) ?? deep) <= deep { first += 1 }
@@ -268,7 +277,11 @@ priv fn Survey.block(s: Survey, file: u64, from: u64, to: u64, sign: u64, said: 
     for k in OUTSIDE { if said.name == k { special = true } }
     for i in from..sign + 1 {
         let l = s.files[file].line(i)
-        if has(l, "@export") || has(l, "export default") || (first_char(l) == '@' && !has(l, "@inline") && !has(l, "@overflow")) { special = true }
+        if has(l, "@export") || has(l, "export default") || (
+            first_char(l) == '@' && !has(l, "@inline") && !has(l, "@overflow")
+        ) {
+            special = true
+        }
     }
     Block {
         file, name: said.name.clone(), kind: said.kind, from, to, sign, uses: 0, special
@@ -276,7 +289,7 @@ priv fn Survey.block(s: Survey, file: u64, from: u64, to: u64, sign: u64, said: 
     }
 }
 
-/// A number that is the same for blocks that are written the same way, with other names and values in them.
+/// A hash of a block's structure that ignores names and literal values.
 @overflow(wrap)
 priv fn Survey.form_of(s: Survey, file: u64, from: u64, to: u64) -> u64 {
     let h: u64 = 1469598103934665603
@@ -287,7 +300,11 @@ priv fn Survey.form_of(s: Survey, file: u64, from: u64, to: u64) -> u64 {
         for t in tokens(l) {
             let w = l[t.from..t.to]
             if t.hue == Hue.Note || (w.len() == 1 && w[0] <= ' ') { continue }
-            if t.hue == Hue.Keyword || t.hue == Hue.Mark { for c in w { h = (h ^ c.to_u64()) * 1099511628211 } } else { h = (h ^ (match t.hue { .Text => 201u64, .Number => 202, .Call => 203, _ => 204 })) * 1099511628211 }
+            if t.hue == Hue.Keyword || t.hue == Hue.Mark {
+                for c in w { h = (h ^ c.to_u64()) * 1099511628211 }
+            } else {
+                h = (h ^ (match t.hue { .Text => 201u64, .Number => 202, .Call => 203, _ => 204 })) * 1099511628211
+            }
             h = (h ^ 31) * 1099511628211
             any = true
         }
@@ -296,17 +313,22 @@ priv fn Survey.form_of(s: Survey, file: u64, from: u64, to: u64) -> u64 {
     if n < 5 { 0 } else { h | 1 }
 }
 
-/// Finds functions that have been copied, or might as well have been.
+/// Marks functions with the same structure as copies.
 priv fn Survey.pair(mut s: Survey) {
     let first: Map<u64, u64> = Map.new()
     for i in 0..s.blocks.len() {
         if s.blocks[i].form == 0 || s.blocks[i].kind != Kind.Call || s.files[s.blocks[i].file].trial { continue }
         let form = s.blocks[i].form
-        if first.lookup(form) is .Some(o) { s.blocks[o].copied = true; s.blocks[i].copied = true } else { first.insert(form, i) }
+        if first.lookup(form) is .Some(o) {
+            s.blocks[o].copied = true
+            s.blocks[i].copied = true
+        } else {
+            first.insert(form, i)
+        }
     }
 }
 
-/// Finds out who mentions whom.
+/// Finds which blocks mention which.
 priv fn Survey.relate(mut s: Survey) {
     let known: Map<str, u64> = Map.new()
     for i in 0..s.blocks.len() {
@@ -316,7 +338,7 @@ priv fn Survey.relate(mut s: Survey) {
         s.blocks[i].next = known.lookup_str(n) ?? 0
         known.insert(move n, i + 1)
     }
-    // Which file uses which, as one number: a table of them all would be too large for a big project.
+    // File pairs as one number each: a full matrix would be too large for big projects.
     let n = s.files.len()
     let pairs: Set<u64> = Set.new()
     let found: Vec<Link> = []
@@ -329,7 +351,7 @@ priv fn Survey.relate(mut s: Survey) {
             let col: u64 = 0
             for t in tokens(l) {
                 if t.hue == Hue.Note || t.hue == Hue.Mark || t.hue == Hue.Number { continue }
-                // Strings can hold code too, as in `${name(x)}`.
+                // Strings can contain code, as in `${name(x)}`.
                 let at = t.from
                 while at < t.to {
                     if !is_word(l[at]) { at += 1; continue }
@@ -347,7 +369,11 @@ priv fn Survey.relate(mut s: Survey) {
                         if !trial { s.blocks[to].uses += 1 }
                         let there = s.blocks[to].file
                         let only = first == to + 1 && k == 0
-                        if trial || there == file || !only || !calls || t.hue == Hue.Text || s.blocks[to].kind != Kind.Call { continue }
+                        if trial || there == file || !only || !calls || t.hue == Hue.Text || s.blocks[
+                            to
+                        ].kind != Kind.Call {
+                            continue
+                        }
                         let _ = pairs.insert(there * n + file)
                         let seen = false
                         for q in mine..found.len() { if found[q].target == to { seen = true } }
@@ -363,13 +389,15 @@ priv fn Survey.relate(mut s: Survey) {
 
 pub fn Block.lines(b: Block) -> u64 { b.to - b.from }
 
-/// The file's name without its folders and ending.
+/// The file name without folders and extension.
 pub fn stem(path: str) -> str {
     let a: u64 = 0
     let b = path.len()
-    for i in 0..path.len() { if path.byte(i) == '/' { a = i + 1; b = path.len() } else if path.byte(i) == '.' && i > a { b = i } }
+    for i in 0..path.len() {
+        if path.byte(i) == '/' { a = i + 1; b = path.len() } else if path.byte(i) == '.' && i > a { b = i }
+    }
     let s = path[a..b].clone()
-    // `button/index.tsx` is better known as `button`.
+    // `button/index.tsx` is known as `button`.
     if a > 1 && (s == "index" || s == "page" || s == "route" || s == "mod" || s == "__init__") {
         let c = a - 1
         while c > 0 && path.byte(c - 1) != '/' { c -= 1 }
@@ -378,8 +406,8 @@ pub fn stem(path: str) -> str {
     s
 }
 
-/// Finds the file where the program starts: it is called like one, or nobody uses it and it uses others. Only
-/// the files that matter most are asked.
+/// Finds the entry file: one named like an entry point, or one that nothing uses and that uses others.
+/// Only the most connected files are considered.
 priv fn Survey.find_entry(mut s: Survey) {
     let n = s.files.len()
     let score: Vec<u64> = Vec.filled(n, 0u64)
@@ -400,22 +428,32 @@ priv fn Survey.find_entry(mut s: Survey) {
     let best: u64 = 0
     for i in all {
         let name = stem(s.files[i].path)
-        let named: u64 = if name == "main" { 400 } else if name == "app" || name == "App" || name == "cli" || name == "index" { 200 } else { 0 }
+        let named: u64 = if name == "main" {
+            400
+        } else if name == "app" || name == "App" || name == "cli" || name == "index" {
+            200
+        } else {
+            0
+        }
         let v = named + (if s.files[i].users == 0 { 50 } else { 0 }) + std.num.min(out[i], 100)
         if v > best { best = v; entry = i }
     }
     s.entry = .Some(entry)
 }
 
-/// A block's text as it is in the file.
+/// A block's source text.
 pub fn Survey.code(s: Survey, b: u64) -> [u8] {
     let f = s.blocks[b].file
     s.files[f].text.view_of()[s.files[f].starts[s.blocks[b].from]..s.files[f].ends[s.blocks[b].to - 1]]
 }
 
-/// `path:line`, for opening it in an editor.
+/// `path:line`, for opening in an editor.
 pub fn Survey.place(s: Survey, b: u64) -> str { "${s.files[s.blocks[b].file].path}:${s.blocks[b].sign + 1}" }
 
 pub fn Survey.title(s: Survey, b: u64) -> str {
-    if s.blocks[b].name.len() > 0 { s.blocks[b].name.clone() } else { "${stem(s.files[s.blocks[b].file].path)}, line ${s.blocks[b].sign + 1}" }
+    if s.blocks[b].name.len() > 0 {
+        s.blocks[b].name.clone()
+    } else {
+        "${stem(s.files[s.blocks[b].file].path)}, line ${s.blocks[b].sign + 1}"
+    }
 }

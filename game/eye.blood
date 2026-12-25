@@ -1,18 +1,18 @@
-/// The watcher: an eye behind plates of code. It floats, vanishes, and draws beams across the room.
+/// The eye boss: an eye behind plates of code. It floats, vanishes, and sweeps beams across the room.
 namespace codebasement
 
 pub const PLATES: u64 = 8
-/// How many shots a plate takes.
+/// Shots a plate takes to break.
 pub const PLATE: f32 = 5.0
 const CORE: f32 = 42.0
 
-/// Where the middle of a plate points.
+/// The angle of a plate's centre.
 pub fn Boss.plate(b: Boss, i: u64) -> f32 { b.spin + i.to_f32() * 6.2831853 / PLATES.to_f32() }
 
-/// How many beams it has.
+/// Number of beams.
 pub fn Boss.beams(b: Boss) -> u64 { if b.angry { 4 } else { 3 } }
 
-/// Whether its beams are on, or only show where they will be.
+/// Whether the beams deal damage, or only show where they will be.
 pub fn Boss.burning(b: Boss) -> bool { b.deed == Deed.Beams && b.t > 0.9 }
 
 fn Boss.touch_eye(mut b: Boss, x: f32, y: f32, size: f32) -> Option<bool> {
@@ -51,7 +51,9 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
             b.drip -= dt
             if b.drip <= 0.0 && b.t > 0.5 {
                 b.drip = mix(1.0, 0.7, rage)
-                for k in 0..3u64 { r.fire(b.x, b.y, aimed + (k.to_f32() - 1.0) * 0.24, 152.0, "?.:"[k..k + 1].byte(0), b.block) }
+                for k in 0..3u64 {
+                    r.fire(b.x, b.y, aimed + (k.to_f32() - 1.0) * 0.24, 152.0, "?.:"[k..k + 1].byte(0), b.block)
+                }
                 cues |= SPIT
             }
             if b.t > b.wait + 1.1 {
@@ -62,19 +64,24 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
             }
         }
         .Burst => {
-            // Rings of shots, each with a gap somewhere else.
+            // Rings of shots, each with a gap in a different place.
             let n: u64 = 18
             let waves: f32 = if b.angry { 4.0 } else { 3.0 }
             if b.t > 0.45 + b.drip * 0.55 && b.drip < waves {
                 let gap = r.dice.pick(n)
-                for i in 0..n { if (i + n - gap) % n < 4 { continue }; r.fire(b.x, b.y, i.to_f32() * 6.2831853 / n.to_f32(), 112.0, "if"[i % 2..i % 2 + 1].byte(0), b.block) }
+                for i in 0..n {
+                    if (i + n - gap) % n < 4 { continue }
+                    r.fire(
+                        b.x, b.y, i.to_f32() * 6.2831853 / n.to_f32(), 112.0, "if"[i % 2..i % 2 + 1].byte(0), b.block
+                    )
+                }
                 b.drip += 1.0
                 cues |= SPIT
             }
             if b.t > 0.7 + waves * 0.55 { next = .Walk }
         }
         .Beams => {
-            // Thin lines first. Then they burn, and turn.
+            // Thin warning lines first, then they burn and rotate.
             let way: f32 = if b.side == 0 { 1.0 } else { -1.0 }
             if b.t > 0.9 {
                 b.turn += way * mix(0.55, 0.75, rage) * dt
@@ -107,7 +114,10 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
             }
             if b.t > 1.25 { b.gone = 0.0; next = .Burst }
         }
-        .Call => { if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= r.help(b.block) }; if b.t > 0.9 { next = .Walk } }
+        .Call => {
+            if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= r.help(b.block) }
+            if b.t > 0.9 { next = .Walk }
+        }
         .Dying => {
             r.shake = std.f32.max(r.shake, 0.35 + b.t * 0.6)
             b.flash = std.f32.max(b.flash, b.t * 0.7)
@@ -119,7 +129,7 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
     }
     r.next(mut b, next)
     b.gone = if b.deed == Deed.Fade { b.gone } else { 0.0 }
-    // Round you at some distance, not straight at you.
+    // Circles the player at a distance.
     let want: f32 = if d > 290.0 { 1.0 } else if d < 190.0 { -0.8 } else { 0.0 }
     let m: f32 = if b.side == 0 { 0.8 } else { -0.8 }
     b.x += (dx / d * want - dy / d * m) * speed * dt
@@ -131,11 +141,16 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
     b.y = by
     b.spin += turn * dt
     b.reach = chase(b.reach, reach, 9.0, dt)
-    // Plates grow back, all at once, when the last one is long gone.
+    // All plates regrow once the last one has been broken for a while.
     let whole: u64 = 0
     for p in b.plates { if p > 0.0 { whole += 1 } }
     if whole < 3 { b.grow += dt } else { b.grow = 0.0 }
-    if b.grow > 8.0 && b.deed != Deed.Dying { b.grow = 0.0; for p in mut b.plates { p = PLATE }; r.tell("It caught the error"); cues |= CAST }
+    if b.grow > 8.0 && b.deed != Deed.Dying {
+        b.grow = 0.0
+        for p in mut b.plates { p = PLATE }
+        r.tell("It caught the error")
+        cues |= CAST
+    }
     if b.deed != Deed.Dying && b.gone < 0.4 {
         if d < CORE + 4.0 { cues |= r.harm(b.block, b.x, b.y) }
         if std.f32.abs(d - b.reach) < 11.0 {

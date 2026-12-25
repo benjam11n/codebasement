@@ -1,4 +1,4 @@
-/// The function the giant is made of, as coloured characters.
+/// A function's source as coloured characters, for the giant's body.
 namespace codebasement
 
 @derive(Copy, Eq)
@@ -7,8 +7,8 @@ pub enum Hue { Name, Keyword, Text, Number, Note, Call, Mark }
 @derive(Copy)
 pub struct Ink { pub ch: u8, pub hue: Hue, pub line: u32 }
 
-/// One line of code: its characters are `from..to`. `weight` is 1 plus the blank lines after it, so
-/// that the weights add up to the length an editor shows.
+/// One line of code: its characters are `from..to`. `weight` is 1 plus the blank lines after it, so the
+/// weights add up to the line count an editor shows.
 @derive(Copy)
 pub struct Line { pub from: u64, pub to: u64, pub weight: u64 }
 
@@ -22,7 +22,7 @@ const KEYWORDS: [str; 62] = [
     "and", "or", "not", "func", "package", "impl", "trait", "use", "mod", "switch", "case",
 ]
 
-/// Reads source text. Indentation and blank lines don't become characters.
+/// Parses source text. Indentation and blank lines produce no characters.
 pub fn Script.read(source: [u8]) -> Script {
     let s = Script { inks: [], lines: [], length: 0 }
     let at: u64 = 0
@@ -51,14 +51,16 @@ pub fn Script.read(source: [u8]) -> Script {
     s
 }
 
-/// Whether a letter can be in a name. Beyond English ones a letter is several bytes, all from 128 up.
-pub fn is_word(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128 }
+/// Whether a byte can be part of an identifier. Bytes from 128 up are parts of non-ASCII letters.
+pub fn is_word(c: u8) -> bool {
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128
+}
 
-/// A stretch of one line that has one colour.
+/// A run of characters on one line with the same colour.
 @derive(Copy)
 pub struct Token { pub from: u64, pub to: u64, pub hue: Hue }
 
-/// Splits a line the way an editor colours it. It knows a line at a time, not the language.
+/// Tokenises a line for syntax colouring. It works per line and doesn't know the language.
 pub fn tokens(code: [u8]) -> Vec<Token> {
     let out: Vec<Token> = []
     let i: u64 = 0
@@ -67,12 +69,14 @@ pub fn tokens(code: [u8]) -> Vec<Token> {
         let end = i + 1
         let hue = Hue.Mark
         let next: u8 = if end < code.len() { code[end] } else { ' ' }
-        if (c == '/' && (next == '/' || next == '*')) || (c == '#' && next == ' ') || (c == '*' && next == ' ' && blank(code[0..i])) {
+        if (c == '/' && (next == '/' || next == '*')) || (c == '#' && next == ' ') || (
+            c == '*' && next == ' ' && blank(code[0..i])
+        ) {
             end = code.len()
             hue = .Note
         } else if c == '"' || c == '`' || c == '\'' {
             while end < code.len() && code[end] != c { end += if code[end] == '\\' { 2 } else { 1 } }
-            // An apostrophe on its own doesn't start a string.
+            // A lone apostrophe doesn't start a string.
             if end >= code.len() && c == '\'' { end = i + 1 } else { hue = .Text }
             end = std.num.min(end + if hue == Hue.Text { 1 } else { 0 }, code.len())
         } else if c >= '0' && c <= '9' {
@@ -80,7 +84,13 @@ pub fn tokens(code: [u8]) -> Vec<Token> {
             hue = .Number
         } else if is_word(c) {
             while end < code.len() && is_word(code[end]) { end += 1 }
-            hue = if is_keyword(code[i..end]) { Hue.Keyword } else if end < code.len() && code[end] == '(' { Hue.Call } else { Hue.Name }
+            hue = if is_keyword(code[i..end]) {
+                Hue.Keyword
+            } else if end < code.len() && code[end] == '(' {
+                Hue.Call
+            } else {
+                Hue.Name
+            }
         }
         out.push(Token { from: i, to: end, hue })
         i = end

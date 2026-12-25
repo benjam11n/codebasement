@@ -1,37 +1,57 @@
-/// What a room looks like when nothing moves in it: brick walls with a line of its file on them, a
-/// tiled floor, and things that belong to this kind of project.
+/// Static room rendering: brick walls with a line of the file on them, a stone floor, and props that
+/// fit the project's style.
 namespace codebasement
 
 pub const SW: i32 = 480
 pub const SH: i32 = 270
-/// How much of the world one pixel shows.
+/// World units per picture pixel.
 pub const GRAIN: f32 = 3.0
 pub const NIGHT: u32 = INK
-/// How thick the walls are: behind the room, beside it, and in front of it.
+/// Wall thickness: back, sides and front.
 const FACE: i32 = 27
 const FLANK: i32 = 21
 const FOOT: i32 = 15
 
-/// The pixel that a place in the world falls on.
+/// The picture pixel for a world coordinate.
 @inline(always)
 pub fn pix(v: f32) -> i32 { std.f32.floor(v / GRAIN + 0.5).to_i32() }
 
-/// Colours as in an editor.
-pub fn paint_of(h: Hue) -> u32 { match h { .Name => BONE, .Keyword => PINK, .Text => MINT, .Number => AMBER, .Note => GREY, .Call => AQUA, .Mark => DUST } }
-
-/// The colours of a place: the floor, where it is worn and what is between its stones, the walls and what
-/// is between theirs, and its light.
-@derive(Copy)
-pub struct Theme { pub floor: u32, pub worn: u32, pub seam: u32, pub wall: u32, pub brick: u32, pub mortar: u32, pub glow: u32 }
-
-/// Every floor has its own colours: a cellar, a cave, and something that is alive.
-pub fn depth_theme(left: u64) -> Theme {
-    if left >= 2 { Theme { floor: rgb(98, 74, 58), worn: rgb(80, 59, 46), seam: rgb(63, 46, 36), wall: rgb(92, 68, 54), brick: rgb(110, 83, 66), mortar: rgb(40, 29, 24), glow: SAND } }
-    else if left == 1 { Theme { floor: rgb(74, 76, 84), worn: rgb(60, 61, 69), seam: rgb(45, 46, 53), wall: rgb(66, 68, 78), brick: rgb(84, 86, 97), mortar: rgb(30, 30, 37), glow: AQUA } }
-    else { Theme { floor: rgb(112, 37, 44), worn: rgb(92, 28, 38), seam: rgb(68, 19, 29), wall: rgb(98, 30, 40), brick: rgb(126, 42, 50), mortar: rgb(41, 12, 19), glow: PINK } }
+/// Syntax colours, as in an editor.
+pub fn paint_of(h: Hue) -> u32 {
+    match h {
+        .Name => BONE, .Keyword => PINK, .Text => MINT, .Number => AMBER, .Note => GREY, .Call => AQUA, .Mark => DUST
+    }
 }
 
-/// The same with what the room is for.
+/// A colour theme: floor, worn floor, floor seams, wall, wall mortar and light.
+@derive(Copy)
+pub struct Theme {
+    pub floor: u32, pub worn: u32, pub seam: u32, pub wall: u32, pub brick: u32, pub mortar: u32, pub glow: u32
+}
+
+/// Each depth has its own theme: a cellar, a cave, and something alive.
+pub fn depth_theme(left: u64) -> Theme {
+    if left >= 2 {
+        Theme {
+            floor: rgb(98, 74, 58), worn: rgb(80, 59, 46), seam: rgb(63, 46, 36), wall: rgb(92, 68, 54),
+            brick: rgb(110, 83, 66), mortar: rgb(40, 29, 24), glow: SAND
+        }
+    }
+    else if left == 1 {
+        Theme {
+            floor: rgb(74, 76, 84), worn: rgb(60, 61, 69), seam: rgb(45, 46, 53), wall: rgb(66, 68, 78),
+            brick: rgb(84, 86, 97), mortar: rgb(30, 30, 37), glow: AQUA
+        }
+    }
+    else {
+        Theme {
+            floor: rgb(112, 37, 44), worn: rgb(92, 28, 38), seam: rgb(68, 19, 29), wall: rgb(98, 30, 40),
+            brick: rgb(126, 42, 50), mortar: rgb(41, 12, 19), glow: PINK
+        }
+    }
+}
+
+/// The depth theme, adjusted for the room's role.
 pub fn Run.theme(r: Run, room: u64) -> Theme {
     let t = depth_theme(r.floors.len() - 1 - r.depth)
     match r.floor.chambers[room].role {
@@ -44,12 +64,17 @@ pub fn Run.theme(r: Run, room: u64) -> Theme {
     }
 }
 
-/// What a project is about, as far as the furniture is concerned.
+/// The kind of project, which decides the props.
 @derive(Copy, Eq)
 pub enum Style { Sketch, Pipes, Paper }
 
-const SKETCHES: [str; 12] = ["draw", "Draw", "shape", "Shape", "canvas", "Canvas", "arrow", "Arrow", "stroke", "Stroke", "color", "Color"]
-const PLUMBING: [str; 12] = ["install", "Install", "download", "Download", "fetch", "Fetch", "package", "Package", "request", "Request", "stream", "Stream"]
+const SKETCHES: [str; 12] = [
+    "draw", "Draw", "shape", "Shape", "canvas", "Canvas", "arrow", "Arrow", "stroke", "Stroke", "color", "Color"
+]
+const PLUMBING: [str; 12] = [
+    "install", "Install", "download", "Download", "fetch", "Fetch", "package", "Package", "request", "Request",
+    "stream", "Stream"
+]
 
 pub fn Survey.style(s: Survey) -> Style {
     let a: u64 = 0
@@ -58,10 +83,16 @@ pub fn Survey.style(s: Survey) -> Style {
         for w in SKETCHES { if k.name.contains(w) { a += 1; break } }
         for w in PLUMBING { if k.name.contains(w) { b += 1; break } }
     }
-    if a * 25 > s.blocks.len() && a > b { Style.Sketch } else if b * 25 > s.blocks.len() { Style.Pipes } else { Style.Paper }
+    if a * 25 > s.blocks.len() && a > b {
+        Style.Sketch
+    } else if b * 25 > s.blocks.len() {
+        Style.Pipes
+    } else {
+        Style.Paper
+    }
 }
 
-/// How much of something there is at a place, from 0 to 1, in clouds as wide as `size`.
+/// Value noise from 0 to 1, with features about `size` pixels wide.
 @overflow(wrap)
 fn cloud(x: i32, y: i32, size: i32, seed: i32) -> f32 {
     let cx = (x + 4096) / size
@@ -77,13 +108,21 @@ fn cloud(x: i32, y: i32, size: i32, seed: i32) -> f32 {
     ((one + (two - one) * a) * (1.0 - b) + (three + (four - three) * a) * b) / 1023.0
 }
 
-/// A floor of worn stone: large patches, broken seams, and it gets darker towards the walls.
+/// A worn stone floor: large patches, broken seams, darker towards the walls.
 @overflow(wrap)
 fn paving(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: Theme, seed: i32) {
     for y in std.num.max(y0, 0)..std.num.min(y1, s.h) { for x in std.num.max(x0, 0)..std.num.min(x1, s.w) {
         let n = cloud(x, y, 46, seed) * 0.65 + cloud(x, y, 17, seed + 5) * 0.35
-        let c = if n > 0.60 { look.worn } else if n > 0.52 { blend(look.floor, look.worn, 0.5) } else if n < 0.30 { blend(look.floor, look.glow, 0.05) } else { look.floor }
-        // Every other row of stones is shifted. Most of what is between them has filled up with dirt.
+        let c = if n > 0.60 {
+            look.worn
+        } else if n > 0.52 {
+            blend(look.floor, look.worn, 0.5)
+        } else if n < 0.30 {
+            blend(look.floor, look.glow, 0.05)
+        } else {
+            look.floor
+        }
+        // Alternate rows are offset. Most seams are filled with dirt.
         let row = (y - y0) / 30
         let u = (x - x0 + (row % 2) * 24) % 48
         let v = (y - y0) % 30
@@ -94,10 +133,12 @@ fn paving(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: The
     } }
 }
 
-/// The four walls round a room, as if one looked down into a box.
+/// The four walls around a room, seen from above as if looking into a box.
 @overflow(wrap)
 fn walls(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: Theme, seed: i32) {
-    for y in std.num.max(y0 - FACE, 0)..std.num.min(y1 + FOOT, s.h) { for x in std.num.max(x0 - FLANK, 0)..std.num.min(x1 + FLANK, s.w) {
+    for y in std.num.max(y0 - FACE, 0)..std.num.min(
+        y1 + FOOT, s.h
+    ) { for x in std.num.max(x0 - FLANK, 0)..std.num.min(x1 + FLANK, s.w) {
         let side = std.num.max(x0 - x, x - x1 + 1)
         let back = y0 - y
         let front = y - y1 + 1
@@ -106,27 +147,41 @@ fn walls(mut out: [u32], s: Size, x0: i32, y0: i32, x1: i32, y1: i32, look: Them
         let b = if back > 0 { back.to_f32() / FACE.to_f32() } else { std.num.max(front, 0).to_f32() / FOOT.to_f32() }
         let far = std.f32.max(a, b)
         let flat = b >= a
-        // Where it is along the wall, and how high up.
+        // Position along the wall, and height up it.
         let along = if flat { x } else { y }
         let up = if flat { if back > 0 { back } else { front } } else { side }
         let row = up / 9
         let u = along + (row % 2) * 10 + 400
         let k: f32 = if flat { if back > 0 { 1.0 } else { 0.55 } } else { 0.74 }
-        let c = if up % 9 == 0 || u % 20 == 0 { look.mortar } else { let q = grit(u / 20 + (if flat { 0 } else { 77 }), row + seed) % 9; if q == 0 { look.brick } else if q < 3 { blend(look.wall, look.mortar, 0.3) } else { look.wall } }
+        let c = if up % 9 == 0 || u % 20 == 0 {
+            look.mortar
+        } else {
+            let q = grit(u / 20 + (if flat { 0 } else { 77 }), row + seed) % 9
+            if q == 0 { look.brick } else if q < 3 { blend(look.wall, look.mortar, 0.3) } else { look.wall }
+        }
         if up % 9 == 8 && c != look.mortar { c = blend(c, look.glow, 0.10) }
-        // The corners, and the edge at the top.
+        // Corners and the top edge.
         if std.f32.abs(a - b) < 0.045 && a > 0.0 && b > 0.0 { c = look.mortar }
         out[(y * s.w + x).to_u64()] = blend(dim(c, k), INK, if far > 0.9 { 0.8 } else { far * 0.5 })
     } }
     // Where the walls meet the floor.
-    for e in [(x0 - 2, y0 - 2, x1 - x0 + 4, 2i32), (x0 - 2, y1, x1 - x0 + 4, 2), (x0 - 2, y0, 2i32, y1 - y0), (x1, y0, 2, y1 - y0)] { fill(mut out, s, e.0, e.1, e.2, e.3, INK, 1.0) }
+    for e in [
+        (x0 - 2, y0 - 2, x1 - x0 + 4, 2i32), (x0 - 2, y1, x1 - x0 + 4, 2), (x0 - 2, y0, 2i32, y1 - y0),
+        (x1, y0, 2, y1 - y0)
+    ] {
+        fill(mut out, s, e.0, e.1, e.2, e.3, INK, 1.0)
+    }
 }
 
-/// A line drawn by hand, over the floor.
-priv fn scrawl(mut out: [u32], s: Size, x: f32, y: f32, c: u32) { fill(mut out, s, x.to_i32(), y.to_i32(), 2, 2, c, 1.0) }
+/// A hand-drawn line on the floor.
+priv fn scrawl(mut out: [u32], s: Size, x: f32, y: f32, c: u32) {
+    fill(mut out, s, x.to_i32(), y.to_i32(), 2, 2, c, 1.0)
+}
 
-/// Things on the floor that fit the project.
-priv fn litter(mut out: [u32], s: Size, style: Style, x0: i32, y0: i32, x1: i32, y1: i32, look: Theme, deep: u64, mut dice: Dice) {
+/// Props on the floor that fit the project's style.
+priv fn litter(
+    mut out: [u32], s: Size, style: Style, x0: i32, y0: i32, x1: i32, y1: i32, look: Theme, deep: u64, mut dice: Dice
+) {
     let pale = blend(look.floor, look.glow, 0.38)
     let spots: [(i32, i32); 4] = [(x0 + 62, y1 - 42), (x1 - 64, y1 - 44), (x0 + 66, y0 + 44), (x1 - 66, y0 + 46)]
     let first = dice.pick(4)
@@ -137,15 +192,35 @@ priv fn litter(mut out: [u32], s: Size, style: Style, x0: i32, y0: i32, x1: i32,
                 let x = cx.to_f32()
                 let y = cy.to_f32()
                 if n == 0 {
-                    // An oval. Now and then somebody has given it a face.
-                    for i in 0..260u64 { let (sn, c) = std.f32.sin_cos(i.to_f32() * 0.0242); scrawl(mut out, s, x + c * 36.0, y + sn * 21.0 + c, pale) }
-                    if deep > 0 || dice.roll() < 0.6 { for m in [-10i32, 10] { fill(mut out, s, cx + m - 1, cy - 7, 3, 4, pale, 1.0) }; for i in -13..14i32 { fill(mut out, s, cx + i, cy + 9 - i * i / 26, 1, 2, pale, 1.0) } }
+                    // An oval, sometimes with a face.
+                    for i in 0..260u64 {
+                        let (sn, c) = std.f32.sin_cos(i.to_f32() * 0.0242)
+                        scrawl(mut out, s, x + c * 36.0, y + sn * 21.0 + c, pale)
+                    }
+                    if deep > 0 || dice.roll() < 0.6 {
+                        for m in [-10i32, 10] { fill(mut out, s, cx + m - 1, cy - 7, 3, 4, pale, 1.0) }
+                        for i in -13..14i32 { fill(mut out, s, cx + i, cy + 9 - i * i / 26, 1, 2, pale, 1.0) }
+                    }
                 } else if n == 1 {
-                    for i in 0..73u64 { let u = i.to_f32() - 36.0; scrawl(mut out, s, x + u, y - 18.0 + std.f32.sin(u * 0.25), pale); scrawl(mut out, s, x + u, y + 19.0 + std.f32.sin(u * 0.3), pale) }
-                    for i in 0..38u64 { let u = i.to_f32() - 18.0; scrawl(mut out, s, x - 36.0 + std.f32.sin(u * 0.3), y + u, pale); scrawl(mut out, s, x + 36.0 + std.f32.sin(u * 0.25), y + u, pale) }
+                    for i in 0..73u64 {
+                        let u = i.to_f32() - 36.0
+                        scrawl(mut out, s, x + u, y - 18.0 + std.f32.sin(u * 0.25), pale)
+                        scrawl(mut out, s, x + u, y + 19.0 + std.f32.sin(u * 0.3), pale)
+                    }
+                    for i in 0..38u64 {
+                        let u = i.to_f32() - 18.0
+                        scrawl(mut out, s, x - 36.0 + std.f32.sin(u * 0.3), y + u, pale)
+                        scrawl(mut out, s, x + 36.0 + std.f32.sin(u * 0.25), y + u, pale)
+                    }
                 } else {
-                    for i in 0..60u64 { let u = i.to_f32() - 30.0; scrawl(mut out, s, x + u, y + u * 0.3 + std.f32.sin(u * 0.25) * 1.5, pale) }
-                    for i in 0..10i32 { fill(mut out, s, cx + 30 - i, cy + 9 - i, 2, 2, pale, 1.0); fill(mut out, s, cx + 30 - i, cy + 9 + i / 2, 2, 2, pale, 1.0) }
+                    for i in 0..60u64 {
+                        let u = i.to_f32() - 30.0
+                        scrawl(mut out, s, x + u, y + u * 0.3 + std.f32.sin(u * 0.25) * 1.5, pale)
+                    }
+                    for i in 0..10i32 {
+                        fill(mut out, s, cx + 30 - i, cy + 9 - i, 2, 2, pale, 1.0)
+                        fill(mut out, s, cx + 30 - i, cy + 9 + i / 2, 2, 2, pale, 1.0)
+                    }
                 }
             }
         }
@@ -170,10 +245,10 @@ priv fn litter(mut out: [u32], s: Size, style: Style, x0: i32, y0: i32, x1: i32,
     }
 }
 
-/// How wide a key is that has these letters on it.
+/// The width of a key cap with this label.
 fn cap_wide(key: str) -> i32 { span(key) + 12 }
 
-/// A key as it is on the keyboard, and what it does.
+/// A key cap and the action it performs.
 fn keycap(mut out: [u32], s: Size, x: i32, y: i32, key: str, what: str, c: u32) {
     let w = cap_wide(key)
     block(mut out, s, x, y, w, 24, DUST)
@@ -198,10 +273,10 @@ fn room_picture(r: Run, k: u64) -> Vec<u32> {
 
     walls(mut out, s, x0, y0, x1, y1, look, k.to_i32())
     paving(mut out, s, x0, y0, x1, y1, look, (k * 7 + r.depth).to_i32())
-    // Behind you, the wall throws a shadow.
+    // Shadow under the back wall.
     fill(mut out, s, x0, y0, x1 - x0, 5, INK, 0.35)
 
-    // What is written on the far wall. A door in the middle leaves room at the side.
+    // Text on the back wall. A door in the middle pushes the text to the side.
     let up = r.floor.chambers[k].ways[0] > 0 && r.floor.chambers[k].cracks[0] == 0
     let room = if up { (x1 - x0) / 2 - 36 } else { x1 - x0 - 30 }
     let most = (room / STEP).to_u64()
@@ -213,13 +288,19 @@ fn room_picture(r: Run, k: u64) -> Vec<u32> {
     }
     let text = if role == Role.Start { tail(one, most) } else { clip(one, most) }
     if one.len() > most && role != Role.Start {
-        // In small letters, rather than not to the end.
+        // Use small text rather than cutting the line short.
         let few = clip(one, (room / 6).to_u64())
         let w = few.len().to_i32() * 6 + 9
         let x = if up { x0 + 6 } else { SW / 2 - w / 2 }
         smudge(mut out, s, x, y0 - FACE + 7, w, 14, look.glow)
         say(mut out, s, x + 5, y0 - FACE + 10, few, INK)
-    } else if up { seal(mut out, s, x0 + 6, y0 - FACE + 4, text, INK, look.glow) } else { seal_mid(mut out, s, SW / 2, y0 - FACE + 4, text, INK, if role is .Boss | .Legacy { CRIMSON } else { look.glow }) }
+    } else if up {
+        seal(mut out, s, x0 + 6, y0 - FACE + 4, text, INK, look.glow)
+    } else {
+        seal_mid(
+            mut out, s, SW / 2, y0 - FACE + 4, text, INK, if role is .Boss | .Legacy { CRIMSON } else { look.glow }
+        )
+    }
 
     match role {
         .Start => {
@@ -232,27 +313,41 @@ fn room_picture(r: Run, k: u64) -> Vec<u32> {
             } else { litter(mut out, s, r.style, x0, y0, x1, y1, look, r.depth, mut dice) }
         }
         .Treasure | .Shop | .Secret => {
-            // A carpet.
+            // A rug.
             let c = if role == Role.Treasure { WINE } else if role == Role.Shop { SEA } else { MUD }
             let w = pix(hw * 0.72)
             let h = pix(hh * 0.58)
             let cx = SW / 2
             let cy = pix(MID_Y) + 3
             fill(mut out, s, cx - w - 1, cy - h - 1, w * 2 + 2, h * 2 + 2, INK, 1.0)
-            for y in cy - h..cy + h { for x in cx - w..cx + w { if grit(x, y) % 37 != 0 { dot(mut out, s, x, y, blend(c, SOOT, 0.15 + 0.35 * cloud(x, y, 21, 3))) } } }
+            for y in cy - h..cy + h {
+                for x in cx - w..cx + w {
+                    if grit(x, y) % 37 != 0 { dot(mut out, s, x, y, blend(c, SOOT, 0.15 + 0.35 * cloud(x, y, 21, 3))) }
+                }
+            }
             let e = blend(c, look.glow, 0.55)
-            for q in [(cx - w + 4, cy - h + 4, w * 2 - 8, 1i32), (cx - w + 4, cy + h - 5, w * 2 - 8, 1), (cx - w + 4, cy - h + 4, 1i32, h * 2 - 8), (cx + w - 5, cy - h + 4, 1, h * 2 - 8)] { fill(mut out, s, q.0, q.1, q.2, q.3, e, 1.0) }
+            for q in [
+                (cx - w + 4, cy - h + 4, w * 2 - 8, 1i32), (cx - w + 4, cy + h - 5, w * 2 - 8, 1),
+                (cx - w + 4, cy - h + 4, 1i32, h * 2 - 8), (cx + w - 5, cy - h + 4, 1, h * 2 - 8)
+            ] {
+                fill(mut out, s, q.0, q.1, q.2, q.3, e, 1.0)
+            }
         }
         .Boss => {
-            // Somebody has been here before you.
-            for i in 0..5u64 { stain(mut out, s, x0 + 40 + dice.pick((x1 - x0 - 80).to_u64()).to_i32(), y0 + 24 + dice.pick((y1 - y0 - 48).to_u64()).to_i32(), 9 + dice.pick(12).to_i32(), i.to_i32()) }
+            // Signs of earlier visitors.
+            for i in 0..5u64 {
+                stain(
+                    mut out, s, x0 + 40 + dice.pick((x1 - x0 - 80).to_u64()).to_i32(),
+                    y0 + 24 + dice.pick((y1 - y0 - 48).to_u64()).to_i32(), 9 + dice.pick(12).to_i32(), i.to_i32()
+                )
+            }
         }
         _ => { litter(mut out, s, r.style, x0, y0, x1, y1, look, r.depth, mut dice) }
     }
     out
 }
 
-/// What is left of somebody: a dark red patch with drops round it.
+/// A blood stain: a dark red patch with drops around it.
 @overflow(wrap)
 fn stain(mut out: [u32], s: Size, x: i32, y: i32, r: i32, seed: i32) {
     for v in -r..r + 1 { for u in -r * 3 / 2..r * 3 / 2 + 1 {
@@ -264,7 +359,7 @@ fn stain(mut out: [u32], s: Size, x: i32, y: i32, r: i32, seed: i32) {
     } }
 }
 
-/// A block of code: its lines, seen from so far away that every letter is a pixel.
+/// A rock: lines of code at one pixel per character.
 fn Painter.rock(mut c: Painter, r: Run, q: Rock) {
     let look = r.theme(r.room)
     let x = pix(q.x)
@@ -282,11 +377,17 @@ fn Painter.rock(mut c: Painter, r: Run, q: Rock) {
     fill(mut c.sheet, c.size, x + 2, y + 2, w - 4, h - face - 3, look.mortar, 1.0)
     for i in 0..((h - face - 4) / 2).to_u64() {
         let l = r.survey.files[file].line((q.row + i) % n)
-        for t in tokens(l) { for k in t.from..t.to { if l[k] > ' ' && k.to_i32() + 3 < w - 2 { dot(mut c.sheet, c.size, x + 3 + k.to_i32(), y + 3 + i.to_i32() * 2, paint_of(t.hue)) } } }
+        for t in tokens(l) {
+            for k in t.from..t.to {
+                if l[k] > ' ' && k.to_i32() + 3 < w - 2 {
+                    dot(mut c.sheet, c.size, x + 3 + k.to_i32(), y + 3 + i.to_i32() * 2, paint_of(t.hue))
+                }
+            }
+        }
     }
 }
 
-/// Something that blows up, with the word that says so.
+/// A barrel, labelled with its word.
 fn Painter.barrel(mut c: Painter, r: Run, b: Barrel) {
     let hot = b.lit > 0.0 && (b.lit * 24.0).to_u64() % 2 == 0
     let body = if hot { CREAM } else { RUST }
@@ -298,9 +399,18 @@ fn Painter.barrel(mut c: Painter, r: Run, b: Barrel) {
     fill(mut c.sheet, c.size, x + 4, y - 5, 2, 10, if hot { SUN } else { BRICK }, 1.0)
     fill(mut c.sheet, c.size, x - 5, y - 4, 11, 1, INK, 1.0)
     fill(mut c.sheet, c.size, x - 5, y + 3, 11, 1, INK, 1.0)
-    // Two holes that look like something.
-    if hot { fill(mut c.sheet, c.size, x - 3, y - 2, 2, 3, INK, 1.0); fill(mut c.sheet, c.size, x + 2, y - 2, 2, 3, INK, 1.0) } else { fill(mut c.sheet, c.size, x, y - 2, 1, 3, SUN, 1.0); fill(mut c.sheet, c.size, x, y + 2, 1, 1, SUN, 1.0) }
+    // Two holes that look like eyes.
+    if hot {
+        fill(mut c.sheet, c.size, x - 3, y - 2, 2, 3, INK, 1.0)
+        fill(mut c.sheet, c.size, x + 2, y - 2, 2, 3, INK, 1.0)
+    } else {
+        fill(mut c.sheet, c.size, x, y - 2, 1, 3, SUN, 1.0)
+        fill(mut c.sheet, c.size, x, y + 2, 1, 1, SUN, 1.0)
+    }
     let near = std.f32.abs(r.me.x - b.x) < 120.0 && std.f32.abs(r.me.y - b.y) < 100.0
-    if near || b.lit > 0.0 { mid(mut c.sheet, c.size, x + 1, y - 17, BOOM[b.word], INK); mid(mut c.sheet, c.size, x, y - 18, BOOM[b.word], AMBER) }
+    if near || b.lit > 0.0 {
+        mid(mut c.sheet, c.size, x + 1, y - 17, BOOM[b.word], INK)
+        mid(mut c.sheet, c.size, x, y - 18, BOOM[b.word], AMBER)
+    }
     if b.lit > 0.0 { c.light.pool(x.to_f32(), y.to_f32(), 26.0, EMBER, 0.5) }
 }

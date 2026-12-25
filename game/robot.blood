@@ -1,35 +1,41 @@
-/// Plays by itself with the keys and the mouse you have: keeps away from what hurts, and shoots.
+/// A bot that plays with the same inputs as a player: it avoids danger and shoots.
 namespace codebasement
 
 @derive(Copy)
 pub struct Robot {
     pub on: bool
-    /// Plays about as badly as somebody new to it: slow, misses some of what flies, and aims past things.
-    pub clumsy: bool
+    /// Plays like a new player: slower reactions, misses some threats, and aims less accurately.
+    pub novice: bool
     held: u32
     think: f32
     miss: Point
-    /// Where it was a moment ago, to notice that it is caught on a corner.
+    /// Its position a moment ago, to detect being stuck on a corner.
     mark: Point
     since: f32
-    /// How often in a row it had not moved.
+    /// Consecutive checks without movement.
     lazy: u64
     dice: Dice
 }
 
-pub fn Robot.new() -> Robot { Robot { on: false, clumsy: false, held: 0, think: 0.0, miss: Point { x: 0.0, y: 0.0 }, mark: Point { x: 0.0, y: 0.0 }, since: 0.0, lazy: 0, dice: Dice.new(77) } }
+pub fn Robot.new() -> Robot {
+    Robot {
+        on: false, novice: false, held: 0, think: 0.0, miss: Point { x: 0.0, y: 0.0 }, mark: Point { x: 0.0, y: 0.0 },
+        since: 0.0, lazy: 0, dice: Dice.new(77)
+    }
+}
 
 const MOVES: [(f32, f32, u32); 9] = [
-    (0.0, 0.0, 0), (1.0, 0.0, 2), (-1.0, 0.0, 1), (0.0, 1.0, 64), (0.0, -1.0, 32), (0.7, 0.7, 66), (-0.7, 0.7, 65), (0.7, -0.7, 34), (-0.7, -0.7, 33)
+    (0.0, 0.0, 0), (1.0, 0.0, 2), (-1.0, 0.0, 1), (0.0, 1.0, 64), (0.0, -1.0, 32), (0.7, 0.7, 66), (-0.7, 0.7, 65),
+    (0.7, -0.7, 34), (-0.7, -0.7, 33)
 ]
 
 /// Where it wants to be when nothing threatens it.
 priv fn Robot.wish(b: Robot, r: Run) -> Point {
     let here = Point { x: r.me.x, y: r.me.y }
     if r.nearest(r.me.x, r.me.y, 2000.0) is .Some(p) {
-        // Closer, if something is between you.
+        // Move closer if something blocks the line of fire.
         if !r.clear(here, p) { return p }
-        // Round and round the enemy, at some distance.
+        // Circle the target at a distance.
         let a = std.f32.atan2(r.me.y - p.y, r.me.x - p.x) + 0.5
         let (s, c) = std.f32.sin_cos(a)
         return Point { x: p.x + c * 175.0, y: p.y + s * 150.0 }
@@ -37,12 +43,13 @@ priv fn Robot.wish(b: Robot, r: Run) -> Point {
     if r.closed() { return here }
     for g in r.gifts {
         let wanted = match g.thing {
-            .Heart => r.me.hearts < r.me.most, .Coffee => r.charge < r.tool.needs(), .Token => false, .Tool => false, .Box => true
+            .Heart => r.me.hearts < r.me.most, .Coffee => r.charge < r.tool.needs(), .Token => false, .Tool => false,
+            .Box => true
         }
         if wanted && g.price <= r.me.tokens { return Point { x: g.x, y: g.y + 4.0 } }
     }
     let f = r.floor
-    // To the nearest room that it hasn't seen, the boss last.
+    // Head to the nearest unvisited room, the boss room last.
     let boss = f.chambers.len()
     for i in 0..f.chambers.len() { if f.chambers[i].role == Role.Boss { boss = i } }
     for last in [false, true] {
@@ -53,7 +60,7 @@ priv fn Robot.wish(b: Robot, r: Run) -> Point {
         while at < todo.len() {
             let k = todo[at]
             at += 1
-            // When all is done, back to where the stairs are.
+            // When everything is cleared, go back to the hatch.
             if (!f.chambers[k].done || !f.chambers[k].seen || (last && k == boss)) && k != r.room {
                 let q = k
                 while from[q] != r.room { q = from[q] }
@@ -61,7 +68,7 @@ priv fn Robot.wish(b: Robot, r: Run) -> Point {
                     if f.chambers[r.room].ways[w] != q + 1 { continue }
                     let hw = f.chambers[r.room].hw + 26.0
                     let hh = f.chambers[r.room].hh + 26.0
-                    // First in front of the door, then through it.
+                    // Line up with the door, then go through.
                     let off = if WAY[w].0 != 0 { std.f32.abs(here.y - MID_Y) } else { std.f32.abs(here.x - MID_X) }
                     let far: f32 = if off > 12.0 { 0.72 } else { 1.0 }
                     return Point { x: MID_X + WAY[w].0.to_f32() * hw * far, y: MID_Y + WAY[w].1.to_f32() * hh * far }
@@ -79,24 +86,53 @@ priv fn Robot.wish(b: Robot, r: Run) -> Point {
     here
 }
 
-/// How much something hurts at a point, `t` seconds from now, apart from what flies and walks.
+/// Danger at a point `t` seconds from now, apart from shots and monsters.
 priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
     let bad: f32 = 0.0
-    for c in r.floor.chambers[r.room].barrels { if c.hp <= 0.0 { let q = std.f32.sqrt((c.x - x) * (c.x - x) + (c.y - y) * (c.y - y)); if q < 84.0 { bad += (84.0 - q) * 6.0 } } }
-    for p in r.pools { if !p.mine && p.life > t { let q = std.f32.sqrt((p.x - x) * (p.x - x) + (p.y - y - 6.0) * (p.y - y - 6.0)); if q < p.r + 8.0 { bad += (p.r + 8.0 - q) * 9.0 } } }
-    for p in r.tosses { let q = std.f32.sqrt((p.bx - x) * (p.bx - x) + (p.by - y) * (p.by - y)); if q < SPLASH + 14.0 { bad += (SPLASH + 14.0 - q) * 7.0 } }
-    for e in r.beasts { if e.traits.breed == Breed.Timer && e.act == Act.Warn { let q = std.f32.sqrt((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y)); if q < 100.0 { bad += (100.0 - q) * 6.0 } } }
+    for c in r.floor.chambers[r.room].barrels {
+        if c.hp <= 0.0 {
+            let q = std.f32.sqrt((c.x - x) * (c.x - x) + (c.y - y) * (c.y - y))
+            if q < 84.0 { bad += (84.0 - q) * 6.0 }
+        }
+    }
+    for p in r.pools {
+        if !p.mine && p.life > t {
+            let q = std.f32.sqrt((p.x - x) * (p.x - x) + (p.y - y - 6.0) * (p.y - y - 6.0))
+            if q < p.r + 8.0 { bad += (p.r + 8.0 - q) * 9.0 }
+        }
+    }
+    for p in r.tosses {
+        let q = std.f32.sqrt((p.bx - x) * (p.bx - x) + (p.by - y) * (p.by - y))
+        if q < SPLASH + 14.0 { bad += (SPLASH + 14.0 - q) * 7.0 }
+    }
+    for e in r.beasts {
+        if e.traits.breed == Breed.Timer && e.act == Act.Warn {
+            let q = std.f32.sqrt((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y))
+            if q < 100.0 { bad += (100.0 - q) * 6.0 }
+        }
+    }
     if r.boss is .Some(o) {
         match o.form {
             .Giant => {
                 let q = std.f32.sqrt((o.x - x) * (o.x - x) + (o.y - 20.0 - y) * (o.y - 20.0 - y))
                 if q < 95.0 { bad += (95.0 - q) * 4.0 }
-                if o.deed == Deed.Raise { let q2 = std.f32.sqrt((o.mark.x - x) * (o.mark.x - x) + (o.mark.y - y) * (o.mark.y - y)); if q2 < 80.0 { bad += (80.0 - q2) * 3.0 } }
+                if o.deed == Deed.Raise {
+                    let q2 = std.f32.sqrt((o.mark.x - x) * (o.mark.x - x) + (o.mark.y - y) * (o.mark.y - y))
+                    if q2 < 80.0 { bad += (80.0 - q2) * 3.0 }
+                }
             }
             .Worm => {
-                for i in 0..o.links() { let p = o.link(i); let q = std.f32.sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)) - thick(i); if q < 24.0 { bad += (24.0 - q) * 12.0 } }
+                for i in 0..o.links() {
+                    let p = o.link(i)
+                    let q = std.f32.sqrt((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)) - thick(i)
+                    if q < 24.0 { bad += (24.0 - q) * 12.0 }
+                }
                 let (s, c) = std.f32.sin_cos(o.heading)
-                if o.deed == Deed.Rush { let along = (x - o.x) * c + (y - o.y) * s; let off = std.f32.abs((x - o.x) * s - (y - o.y) * c); if along > 0.0 && off < 46.0 { bad += (46.0 - off) * 7.0 } }
+                if o.deed == Deed.Rush {
+                    let along = (x - o.x) * c + (y - o.y) * s
+                    let off = std.f32.abs((x - o.x) * s - (y - o.y) * c)
+                    if along > 0.0 && off < 46.0 { bad += (46.0 - off) * 7.0 }
+                }
             }
             .Eye => {
                 let dx = x - o.x
@@ -107,7 +143,9 @@ priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
                     let n = o.beams()
                     let way: f32 = if o.side == 0 { 0.65 } else { -0.65 }
                     for i in 0..n {
-                        let (s, c) = std.f32.sin_cos(o.turn + (if o.burning() { way * t } else { 0.0 }) + i.to_f32() * 6.2831853 / n.to_f32())
+                        let (s, c) = std.f32.sin_cos(
+                            o.turn + (if o.burning() { way * t } else { 0.0 }) + i.to_f32() * 6.2831853 / n.to_f32()
+                        )
                         let off = std.f32.abs(dx * s - dy * c)
                         if dx * c + dy * s > 20.0 && off < 26.0 { bad += (26.0 - off) * 14.0 }
                     }
@@ -118,24 +156,34 @@ priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
     bad
 }
 
-/// Whether you fit at a point.
+/// Whether the player fits at a point.
 priv fn Run.fits(r: Run, x: f32, y: f32) -> bool {
     let p = r.push_out(x, y, 9.5, true)
     std.f32.abs(p.x - x) + std.f32.abs(p.y - y) < 0.5
 }
 
-priv fn square(x: f32, y: f32, w: i32, h: i32) -> (i32, i32) { (std.num.clamp((x / 14.0).to_i32(), 0, w - 1), std.num.clamp((y / 14.0).to_i32(), 0, h - 1)) }
+priv fn square(x: f32, y: f32, w: i32, h: i32) -> (i32, i32) {
+    (std.num.clamp((x / 14.0).to_i32(), 0, w - 1), std.num.clamp((y / 14.0).to_i32(), 0, h - 1))
+}
 
-/// Where to go first on the way to `goal`: straight there, or round what is between.
+/// The next waypoint towards `goal`: straight there, or around obstacles.
 priv fn Run.round(r: Run, goal: Point) -> Point {
     let (hw, hh) = r.half()
-    let end = Point { x: std.f32.clamp(goal.x, MID_X - hw + 10.0, MID_X + hw - 10.0), y: std.f32.clamp(goal.y, MID_Y - hh + 10.0, MID_Y + hh - 10.0) }
+    let end = Point {
+        x: std.f32.clamp(goal.x, MID_X - hw + 10.0, MID_X + hw - 10.0),
+        y: std.f32.clamp(goal.y, MID_Y - hh + 10.0, MID_Y + hh - 10.0)
+    }
     let clear = for i in 1..24u64 {
         let t = i.to_f32() / 24.0
-        if !r.fits(mix(std.f32.clamp(r.me.x, MID_X - hw + 10.0, MID_X + hw - 10.0), end.x, t), mix(std.f32.clamp(r.me.y, MID_Y - hh + 10.0, MID_Y + hh - 10.0), end.y, t)) { break false }
+        if !r.fits(
+            mix(std.f32.clamp(r.me.x, MID_X - hw + 10.0, MID_X + hw - 10.0), end.x, t),
+            mix(std.f32.clamp(r.me.y, MID_Y - hh + 10.0, MID_Y + hh - 10.0), end.y, t)
+        ) {
+            break false
+        }
     } else { true }
     if clear { return goal }
-    // From the goal back to you, one cell at a time.
+    // Breadth-first search from the goal back to the player.
     let w = (hw * 2.0 / 14.0).to_i32()
     let h = (hh * 2.0 / 14.0).to_i32()
     let me = square(r.me.x - MID_X + hw, r.me.y - MID_Y + hh, w, h)
@@ -151,7 +199,12 @@ priv fn Run.round(r: Run, goal: Point) -> Point {
             let u = p.0 + d.0
             let v = p.1 + d.1
             if u < 0 || v < 0 || u >= w || v >= h || far[(v * w + u).to_u64()] != 9999 { continue }
-            if !(u == me.0 && v == me.1) && !r.fits(std.f32.clamp(MID_X - hw + (u.to_f32() + 0.5) * 14.0, MID_X - hw + 10.0, MID_X + hw - 10.0), std.f32.clamp(MID_Y - hh + (v.to_f32() + 0.5) * 14.0, MID_Y - hh + 10.0, MID_Y + hh - 10.0)) { continue }
+            if !(u == me.0 && v == me.1) && !r.fits(
+                std.f32.clamp(MID_X - hw + (u.to_f32() + 0.5) * 14.0, MID_X - hw + 10.0, MID_X + hw - 10.0),
+                std.f32.clamp(MID_Y - hh + (v.to_f32() + 0.5) * 14.0, MID_Y - hh + 10.0, MID_Y + hh - 10.0)
+            ) {
+                continue
+            }
             far[(v * w + u).to_u64()] = far[(p.1 * w + p.0).to_u64()] + 1
             todo.push((u, v))
         }
@@ -168,9 +221,11 @@ priv fn Run.round(r: Run, goal: Point) -> Point {
         }
         p = next
         let to = Point { x: MID_X - hw + (p.0.to_f32() + 0.5) * 14.0, y: MID_Y - hh + (p.1.to_f32() + 0.5) * 14.0 }
-        // As far along as it can go in a straight line.
+        // Skip ahead as far as a straight line allows.
         let free = true
-        for i in 1..9u64 { if !r.fits(mix(r.me.x, to.x, i.to_f32() / 9.0), mix(r.me.y, to.y, i.to_f32() / 9.0)) { free = false } }
+        for i in 1..9u64 {
+            if !r.fits(mix(r.me.x, to.x, i.to_f32() / 9.0), mix(r.me.y, to.y, i.to_f32() / 9.0)) { free = false }
+        }
         if step > 0 && !free { break }
         best = to
     }
@@ -185,14 +240,14 @@ pub fn Robot.think(mut b: Robot, r: Run, dt: f32) -> Input {
         b.mark = Point { x: r.me.x, y: r.me.y }
         b.since = 0.0
         b.lazy = if still { b.lazy + 1 } else { 0 }
-        // In a fight it may stand still, but not for ever: its shots may be hitting the corner of a desk.
+        // It may stand still in a fight, but not for long, in case its shots are hitting a rock.
         if (still && !r.closed()) || b.lazy > 4 { b.held = MOVES[1 + b.dice.pick(8)].2; b.think = 0.35 }
     }
     if b.think <= 0.0 {
         let goal = r.round(b.wish(r))
-        // People don't change their mind sixty times a second.
-        b.think = if !r.closed() { 0.03 } else if b.clumsy { b.dice.between(0.14, 0.30) } else { 0.07 }
-        if b.clumsy { b.miss = Point { x: b.dice.between(-30.0, 30.0), y: b.dice.between(-30.0, 30.0) } }
+        // Limit how often it changes its mind, like a person.
+        b.think = if !r.closed() { 0.03 } else if b.novice { b.dice.between(0.14, 0.30) } else { 0.07 }
+        if b.novice { b.miss = Point { x: b.dice.between(-30.0, 30.0), y: b.dice.between(-30.0, 30.0) } }
         let blind = b.dice.pick(3)
         let best: f32 = 1.0e12
         let danger: f32 = 0.0
@@ -210,7 +265,7 @@ pub fn Robot.think(mut b: Robot, r: Run, dt: f32) -> Input {
                 let soon = 1.5 - t
                 off = std.f32.min(off, std.f32.sqrt((goal.x - x) * (goal.x - x) + (goal.y - y) * (goal.y - y)))
                 for d in r.darts {
-                    if d.mine || (b.clumsy && (d.vx * 3.0 + 900.0).to_u64() % 3 == blind) { continue }
+                    if d.mine || (b.novice && (d.vx * 3.0 + 900.0).to_u64() % 3 == blind) { continue }
                     let dx = d.x + d.vx * t - x
                     let dy = d.y + d.vy * t - y + 3.0
                     let q = dx * dx + dy * dy
@@ -231,23 +286,36 @@ pub fn Robot.think(mut b: Robot, r: Run, dt: f32) -> Input {
             let cost = bad + off
             if cost < best { best = cost; b.held = m.2; danger = bad }
         }
-        // A dash when there is no way round.
+        // Dash when there is no way around.
         if danger > 420.0 && b.held != 0 { b.held |= DASH }
     } else { b.held &= ~DASH }
-    // Through a wave, towards where it came from. Somebody new to it is late now and then.
+    // Dash through a shockwave towards its centre. A novice is sometimes late.
     for w in r.rings {
         let x = w.x - r.me.x
         let y = w.y - r.me.y
         let gap = std.f32.sqrt(x * x + y * y) - w.r
-        if w.hit || gap < 4.0 || gap > 24.0 || r.me.rest > 0.0 || (b.clumsy && (w.x * 7.0).to_u64() % 10 < 4) { continue }
-        b.held = DASH | (if x < -8.0 { LEFT } else if x > 8.0 { RIGHT } else { 0 }) | (if y < -8.0 { UP } else if y > 8.0 { DOWN } else { 0 })
+        if w.hit || gap < 4.0 || gap > 24.0 || r.me.rest > 0.0 || (b.novice && (w.x * 7.0).to_u64() % 10 < 4) {
+            continue
+        }
+        b.held = DASH | (
+            if x < -8.0 { LEFT } else if x > 8.0 { RIGHT } else { 0 }
+        ) | (if y < -8.0 { UP } else if y > 8.0 { DOWN } else { 0 })
     }
     let aim = Point { x: r.me.x + 10.0, y: r.me.y }
     let held = b.held
-    if r.nearest(r.me.x, r.me.y, 2000.0) is .Some(p) { aim = Point { x: p.x + b.miss.x, y: p.y + b.miss.y }; held |= FIRE }
-    // The command, when it is worth it.
+    if r.nearest(r.me.x, r.me.y, 2000.0) is .Some(p) {
+        aim = Point { x: p.x + b.miss.x, y: p.y + b.miss.y }
+        held |= FIRE
+    }
+    // Use the command when it is worth it.
     if r.charge >= r.tool.needs() {
-        let worth = if r.tool == Tool.Revert { r.me.hearts + 1 < r.me.most } else if r.tool == Tool.Install { !r.closed() } else { r.closed() && (r.beasts.len() > 3 || r.boss.is_some()) }
+        let worth = if r.tool == Tool.Revert {
+            r.me.hearts + 1 < r.me.most
+        } else if r.tool == Tool.Install {
+            !r.closed()
+        } else {
+            r.closed() && (r.beasts.len() > 3 || r.boss.is_some())
+        }
         if worth && b.dice.roll() < 0.02 { held |= USE }
     }
     Input { held, mx: aim.x, my: aim.y }

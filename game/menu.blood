@@ -1,10 +1,10 @@
-/// The screens around the runs: black, with one thing on each that is red.
+/// Menu screens: black, with one red element on each.
 namespace codebasement
 
-/// Something you can press, as words. What is chosen has a stamp on it.
+/// A menu entry as text. The selected one gets a stamp behind it.
 priv fn Painter.word(mut c: Painter, q: Row, on: bool) {
     if q.h < 12 {
-        // In small letters.
+        // Small text.
         if on { smudge(mut c.page, c.size, q.x - 5, q.y - 3, q.w + 10, 14, CRIMSON) }
         say(mut c.page, c.size, q.x, q.y, q.label, if on { INK } else { DUST })
         return
@@ -14,25 +14,30 @@ priv fn Painter.word(mut c: Painter, q: Row, on: bool) {
     fill(mut c.page, c.size, q.x, q.y + 19, q.w, 1, MUD, 1.0)
 }
 
-/// An empty screen.
+/// Clears the screen.
 fn Painter.black(mut c: Painter) { for p in mut c.page { p = INK } }
 
-/// Who stands for a project, on its card.
+/// The monster shown on each sample project's card.
 const FACES: [Breed; 4] = [Breed.Listener, Breed.Splitter, Breed.Brute, Breed.Spiker]
 
-/// The name of the game. Its letters fall into place.
+/// The game's logo. Its letters drop into place.
 priv fn Painter.logo(mut c: Painter, y: i32, t: f32) {
     let text = "CODEBASEMENT"
     for i in 0..text.len() {
         let fall = 1.0 - ease(0.03 * i.to_f32(), 0.03 * i.to_f32() + 0.22, t)
-        if fall < 1.0 { slab(mut c.page, c.size, SW / 2 - 118 + i.to_i32() * 20, y - (fall * 50.0).to_i32(), text.byte(i), if i < 4 { SNOW } else { CRIMSON }) }
+        if fall < 1.0 {
+            slab(
+                mut c.page, c.size, SW / 2 - 118 + i.to_i32() * 20, y - (fall * 50.0).to_i32(), text.byte(i),
+                if i < 4 { SNOW } else { CRIMSON }
+            )
+        }
     }
 }
 
-/// Who hangs about in the first room.
+/// Monsters wandering in the title room.
 const LOITER: [Breed; 6] = [Breed.Listener, Breed.Getter, Breed.Timer, Breed.Splitter, Breed.Brute, Breed.Grunt]
 
-/// The first room, from as far away as every other room: you, a hatch, and those who live here.
+/// The title screen: the first room, at the same scale as in a run, with the player, a hatch and monsters.
 fn Painter.title(mut c: Painter, a: App) {
     c.black()
     let look = depth_theme(2)
@@ -43,7 +48,9 @@ fn Painter.title(mut c: Painter, a: App) {
     paving(mut c.page, c.size, x0, y0, x1, y1, look, 4)
     stain(mut c.page, c.size, 108, 160, 8, 2)
     stain(mut c.page, c.size, 352, 122, 6, 7)
-    for m in [-1i32, 1] { flame(mut c.page, c.size, SW / 2 + m * 192, y0 + 4, ((a.clock * 7.0).to_i32() + m + 1) % 3, AMBER) }
+    for m in [-1i32, 1] {
+        flame(mut c.page, c.size, SW / 2 + m * 192, y0 + 4, ((a.clock * 7.0).to_i32() + m + 1) % 3, AMBER)
+    }
     let rows = a.rows()
     let ready = a.at < 3
     // The hatch.
@@ -52,9 +59,13 @@ fn Painter.title(mut c: Painter, a: App) {
     fill(mut c.page, c.size, hx - 22, hy - 14, 44, 28, INK, 1.0)
     fill(mut c.page, c.size, hx - 21, hy - 13, 42, 26, if ready { CRIMSON } else { WOOD }, 1.0)
     fill(mut c.page, c.size, hx - 18, hy - 10, 36, 20, INK, 1.0)
-    for k in 0..2i32 { fill(mut c.page, c.size, hx - 18 + (1 - k) * 4, hy + 2 + k * 4, 36 - (1 - k) * 8, 3, [DUSK, MUD][k.to_u64()], 1.0) }
+    for k in 0..2i32 {
+        fill(
+            mut c.page, c.size, hx - 18 + (1 - k) * 4, hy + 2 + k * 4, 36 - (1 - k) * 8, 3, [DUSK, MUD][k.to_u64()], 1.0
+        )
+    }
     for m in [-1i32, 1] { stare(mut c.page, c.size, hx + m * 6, hy - 4, 3, ex, ey, blinks(a.clock, 0.6)) }
-    // They walk up and down, and look at whatever moves.
+    // They wander and look at whatever moves.
     for i in 0..LOITER.len() {
         let q = std.f32.sin(a.clock * (0.35 + 0.07 * i.to_f32()) + i.to_f32() * 2.1)
         let x = [136i32, 172, 306, 392, 350, 90][i] + (q * 9.0).to_i32()
@@ -67,15 +78,21 @@ fn Painter.title(mut c: Painter, a: App) {
     }
     oval(mut c.page, c.size, 202.0, 146.0, 6.0, 2.5, INK, 0.6)
     figure(mut c.page, c.size, 206, 146, HEROES[a.hero], 0.0, SNOW, 2)
-    if std.f32.fract(a.clock * 0.09) > 0.6 { badge(mut c.page, c.size, 212, 135 - (if std.f32.fract(a.clock * 0.4) < 0.3 { 5 } else { 0 }), CUP, CREAM) }
+    if std.f32.fract(a.clock * 0.09) > 0.6 {
+        badge(mut c.page, c.size, 212, 135 - (if std.f32.fract(a.clock * 0.4) < 0.3 { 5 } else { 0 }), CUP, CREAM)
+    }
     c.logo(16, a.t)
     if a.t > 0.6 { mid(mut c.page, c.size, SW / 2, 58, "your code, but it fights back", DUST) }
     for i in 0..rows.len() { c.word(rows[i], i == a.at) }
-    let hint = match rows[a.at].item { .Folder => "a project on this computer. Dropping it here works too", .Github => "any public project. Pasting its link here works too", .Samples => "projects to try right away", _ => "" }
+    let hint = match rows[a.at].item {
+        .Folder => "a project on this computer. Dropping it here works too",
+        .Github => "any public project. Pasting its link here works too", .Samples => "projects to try right away",
+        _ => ""
+    }
     mid(mut c.page, c.size, SW / 2, 229, hint, CLAY)
 }
 
-/// Projects that you can walk into right away.
+/// The sample projects screen.
 fn Painter.samples(mut c: Painter, a: App) {
     c.black()
     let ex = (a.mx / GRAIN).to_i32()
@@ -87,14 +104,20 @@ fn Painter.samples(mut c: Painter, a: App) {
         let (x, y, w, h) = (rows[i].x, rows[i].y, rows[i].w, rows[i].h)
         if rows[i].item != Item.Card { c.word(rows[i], on); continue }
         let k = rows[i].n % 4
-        if on { smudge(mut c.page, c.size, x, y, w, h, CRIMSON) } else { fill(mut c.page, c.size, x, y, w, h, SOOT, 1.0) }
-        toy(mut c.page, c.size, FACES[k], x + 19, y + 16, 8, FACES[k].colour(), calm(ex, ey, a.clock + i.to_f32() * 1.3))
+        if on {
+            smudge(mut c.page, c.size, x, y, w, h, CRIMSON)
+        } else {
+            fill(mut c.page, c.size, x, y, w, h, SOOT, 1.0)
+        }
+        toy(
+            mut c.page, c.size, FACES[k], x + 19, y + 16, 8, FACES[k].colour(), calm(ex, ey, a.clock + i.to_f32() * 1.3)
+        )
         tell(mut c.page, c.size, x + 40, y + 4, clip(rows[i].label, 19), if on { INK } else { SNOW })
         say(mut c.page, c.size, x + 40, y + 21, clip(rows[i].value, 36), if on { INK } else { DUST })
     }
 }
 
-/// A boss, small, with its middle at `(x, y)`.
+/// A small boss centred at `(x, y)`.
 priv fn effigy(mut out: [u32], s: Size, form: Form, x: i32, y: i32, ex: i32, ey: i32, clock: f32, shut: bool) {
     match form {
         .Giant => {
@@ -103,20 +126,29 @@ priv fn effigy(mut out: [u32], s: Size, form: Form, x: i32, y: i32, ex: i32, ey:
             for m in [-1i32, 1] { stare(mut out, s, x + m * 4, y - 6, 3, ex, ey, shut) }
         }
         .Worm => {
-            for u in 0..5i32 { bead(mut out, s, x + 14 - u * 6, y + 4 + (std.f32.sin(clock * 4.0 + u.to_f32()) * 2.5).to_i32(), 4 + u / 2, 4 + u / 2, PINK, 1.0) }
-            for m in [-1i32, 1] { stare(mut out, s, x - 10 + m * 3, y + 3 + (std.f32.sin(clock * 4.0 + 4.0) * 2.5).to_i32(), 2, ex, ey, shut) }
+            for u in 0..5i32 {
+                bead(
+                    mut out, s, x + 14 - u * 6, y + 4 + (std.f32.sin(clock * 4.0 + u.to_f32()) * 2.5).to_i32(),
+                    4 + u / 2, 4 + u / 2, PINK, 1.0
+                )
+            }
+            for m in [-1i32, 1] {
+                stare(
+                    mut out, s, x - 10 + m * 3, y + 3 + (std.f32.sin(clock * 4.0 + 4.0) * 2.5).to_i32(), 2, ex, ey, shut
+                )
+            }
         }
         .Eye => { bead(mut out, s, x, y, 12, 10, AQUA, 1.0); stare(mut out, s, x, y, 7, ex, ey, shut) }
     }
 }
 
-/// One floor of a project, cut open: its folder, who lives there, and the boss.
+/// One floor in cross-section: its folder, its monsters and its boss.
 priv fn Painter.slice(mut c: Painter, a: App, i: u64, y: i32, ex: i32, ey: i32) {
     let look = depth_theme(a.ahead.len() - 1 - i)
     let x0: i32 = 42
     let w: i32 = 236
     walls(mut c.page, c.size, x0 - 40, y + 25, x0 + w + 40, y + 120, look, i.to_i32())
-    // Only the wall and a bit of the floor.
+    // Only the wall and part of the floor.
     paving(mut c.page, c.size, x0 - 26, y + 27, x0 + w + 26, y + 80, look, i.to_i32())
     fill(mut c.page, c.size, 0, y + 49, SW, 90, INK, 1.0)
     fill(mut c.page, c.size, 0, y - 3, x0, 60, INK, 1.0)
@@ -134,7 +166,7 @@ priv fn Painter.slice(mut c: Painter, a: App, i: u64, y: i32, ex: i32, ey: i32) 
     effigy(mut c.page, c.size, a.ahead[i].form, x0 + w - 28, y + 31, ex, ey, a.clock, blinks(a.clock, i.to_f32() * 0.4))
 }
 
-/// What is down there, who goes, and how hard it is.
+/// The plan screen: the floors, the hero and the difficulty.
 fn Painter.plan(mut c: Painter, a: App) {
     c.black()
     let ex = (a.mx / GRAIN).to_i32()
@@ -156,9 +188,24 @@ fn Painter.plan(mut c: Painter, a: App) {
         match rows[i].item {
             .Who => {
                 if on { fill(mut c.page, c.size, x, y, w, rows[i].h, SOOT, 1.0) }
-                if open { oval(mut c.page, c.size, mx.to_f32(), (y + 43).to_f32(), 14.0, 3.0, DUSK, 1.0); figure(mut c.page, c.size, mx, y + 42, h, std.f32.sin(a.clock * 7.0) * 1.6, SNOW, 3) } else { banner(mut c.page, c.size, mx, y + 12, "?", DUST, 4) }
-                for m in [0i32, 1] { tell(mut c.page, c.size, if m == 0 { x + 6 } else { x + w - 16 }, y + 20, if m == 0 { "<" } else { ">" }, if on { CRIMSON } else { DUST }) }
-                if open { let n = h.hearts + LEVELS[a.level].hearts(); for q in 0..n { heart(mut c.page, c.size, mx - n.to_i32() * 8 + q.to_i32() * 16, y + 51, 2, CRIMSON) } }
+                if open {
+                    oval(mut c.page, c.size, mx.to_f32(), (y + 43).to_f32(), 14.0, 3.0, DUSK, 1.0)
+                    figure(mut c.page, c.size, mx, y + 42, h, std.f32.sin(a.clock * 7.0) * 1.6, SNOW, 3)
+                } else {
+                    banner(mut c.page, c.size, mx, y + 12, "?", DUST, 4)
+                }
+                for m in [0i32, 1] {
+                    tell(
+                        mut c.page, c.size, if m == 0 { x + 6 } else { x + w - 16 }, y + 20,
+                        if m == 0 { "<" } else { ">" }, if on { CRIMSON } else { DUST }
+                    )
+                }
+                if open {
+                    let n = h.hearts + LEVELS[a.level].hearts()
+                    for q in 0..n {
+                        heart(mut c.page, c.size, mx - n.to_i32() * 8 + q.to_i32() * 16, y + 51, 2, CRIMSON)
+                    }
+                }
                 let says = if open { h.says() } else { h.price() }
                 let lines = wrap(says, 19)
                 if !open && a.save.towards(a.hero).len() > 0 { lines.push(a.save.towards(a.hero)) }
@@ -180,10 +227,14 @@ fn Painter.plan(mut c: Painter, a: App) {
     if a.save.fastest(a.run.name) is .Some(s) { ends(mut c.page, c.size, 438, 247, "best ${clock_of(s)}", SUN) }
 }
 
-const PADS: [(str, str); 6] = [("STICK", "run"), ("RIGHT", "shoot"), ("A", "dash"), ("X", "command"), ("Y", "map"), ("START", "pause")]
-const KEYS: [(str, str); 6] = [("WASD", "run"), ("MOUSE", "shoot"), ("SPACE", "dash"), ("E", "command"), ("TAB", "map"), ("ESC", "pause")]
+const PADS: [(str, str); 6] = [
+    ("STICK", "run"), ("RIGHT", "shoot"), ("A", "dash"), ("X", "command"), ("Y", "map"), ("START", "pause")
+]
+const KEYS: [(str, str); 6] = [
+    ("WASD", "run"), ("MOUSE", "shoot"), ("SPACE", "dash"), ("E", "command"), ("TAB", "map"), ("ESC", "pause")
+]
 
-/// All there is to know.
+/// The help screen.
 fn Painter.lesson(mut c: Painter, a: App) {
     c.black()
     let ex = (a.mx / GRAIN).to_i32()
@@ -195,7 +246,12 @@ fn Painter.lesson(mut c: Painter, a: App) {
         tell(mut c.page, c.size, 124 + span(facts[i].0) + 12, y + 3, facts[i].1, SNOW)
     }
     toy(mut c.page, c.size, .Grunt, 82, 62, 11, AMBER, calm(ex, ey, a.clock))
-    for i in 0..KEYS.len() { keycap(mut c.page, c.size, 60 + (i % 2).to_i32() * 200, 124 + (i / 2).to_i32() * 35, if a.pad { PADS[i].0 } else { KEYS[i].0 }, KEYS[i].1, FOG) }
+    for i in 0..KEYS.len() {
+        keycap(
+            mut c.page, c.size, 60 + (i % 2).to_i32() * 200, 124 + (i / 2).to_i32() * 35,
+            if a.pad { PADS[i].0 } else { KEYS[i].0 }, KEYS[i].1, FOG
+        )
+    }
     let rows = a.rows()
     for i in 0..rows.len() { c.word(rows[i], i == a.at) }
 }
@@ -205,23 +261,29 @@ fn Painter.pause(mut c: Painter, a: App) {
     banner(mut c.page, c.size, 24 + 53, 18, "PAUSED", SNOW, 3)
     let rows = a.rows()
     for i in 0..rows.len() { c.word(rows[i], i == a.at) }
-    // What you have, and what it does.
+    // Owned packages and their effects.
     if a.run.owned.is_empty() { tell(mut c.page, c.size, 208, 60, "no packages yet", DUST) }
-    // Many of them need less room each.
+    // Smaller rows when there are many.
     let few = a.run.owned.len() <= 6
     let n = std.num.min(a.run.owned.len(), if few { 6 } else { 10 })
     if !few { for i in 0..n {
         let k = a.run.owned[a.run.owned.len() - 1 - i]
         let y = 14 + i.to_i32() * 23
         package(mut c.page, c.size, 212, y + 9, a.run.shelf[k].gives, 1)
-        say(mut c.page, c.size, 228, y, clip(a.run.shelf[k].name, 40), if a.run.shelf[k].gives.rare() { PINK } else { SNOW })
+        say(
+            mut c.page, c.size, 228, y, clip(a.run.shelf[k].name, 40),
+            if a.run.shelf[k].gives.rare() { PINK } else { SNOW }
+        )
         say(mut c.page, c.size, 228, y + 10, a.run.shelf[k].says, DUST)
     } }
     for i in 0..if few { n } else { 0 } {
         let k = a.run.owned[a.run.owned.len() - 1 - i]
         let y = 20 + i.to_i32() * 38
         package(mut c.page, c.size, 212, y + 12, a.run.shelf[k].gives, 1)
-        tell(mut c.page, c.size, 230, y, clip(a.run.shelf[k].name, 19), if a.run.shelf[k].gives.rare() { PINK } else { SNOW })
+        tell(
+            mut c.page, c.size, 230, y, clip(a.run.shelf[k].name, 19),
+            if a.run.shelf[k].gives.rare() { PINK } else { SNOW }
+        )
         say(mut c.page, c.size, 230, y + 18, a.run.shelf[k].says, DUST)
     }
     if a.run.owned.len() > n { say(mut c.page, c.size, 228, 250, "and ${a.run.owned.len() - n} more", DUST) }
@@ -239,13 +301,18 @@ fn Painter.settings(mut c: Painter, a: App) {
         tell(mut c.page, c.size, x, y + 5, rows[i].label, if on { SNOW } else { FOG })
         if rows[i].item is .Music | .Effects {
             let n = if rows[i].item == Item.Music { a.save.music } else { a.save.effects }
-            for k in 0..10u64 { fill(mut c.page, c.size, x + w - 100 + k.to_i32() * 10, y + 5, 7, 13, if k < n { CRIMSON } else { DUSK }, 1.0) }
+            for k in 0..10u64 {
+                fill(
+                    mut c.page, c.size, x + w - 100 + k.to_i32() * 10, y + 5, 7, 13, if k < n { CRIMSON } else { DUSK },
+                    1.0
+                )
+            }
         } else { tell_ends(mut c.page, c.size, x + w, y + 5, rows[i].value, ROSE) }
     }
     ends(mut c.page, c.size, 390, 247, "M: silence    C: copy a picture", CLAY)
 }
 
-/// The kinds of functions, each as itself.
+/// The field guide: every monster kind.
 fn Painter.guide(mut c: Painter, a: App) {
     if a.from == Screen.Pause { c.veil(INK, 0.97) } else { c.black() }
     for k in 0..PER_LEAF {
@@ -256,22 +323,37 @@ fn Painter.guide(mut c: Painter, a: App) {
         let known = a.save.knows(i)
         if !known { fill(mut c.page, c.size, 56, y - 4, 50, 38, INK, 1.0) }
         oval(mut c.page, c.size, 80.0, (y + 26).to_f32(), 11.0, 2.0, DUSK, 1.0)
-        toy(mut c.page, c.size, b, 80, y + 15, 10, b.colour(), calm((a.mx / GRAIN).to_i32(), (a.my / GRAIN).to_i32(), a.clock + i.to_f32()))
+        toy(
+            mut c.page, c.size, b, 80, y + 15, 10, b.colour(),
+            calm((a.mx / GRAIN).to_i32(), (a.my / GRAIN).to_i32(), a.clock + i.to_f32())
+        )
         if !known {
-            // Only its outline, and two eyes.
-            for v in y - 4..y + 34 { for u in 56..106i32 { let q = (v * SW + u).to_u64(); if c.page[q] != INK { c.page[q] = DUSK } } }
-            for m in [-1i32, 1] { stare(mut c.page, c.size, 80 + m * 4, y + 13, 2, (a.mx / GRAIN).to_i32(), (a.my / GRAIN).to_i32(), blinks(a.clock, i.to_f32())) }
+            // Only its outline and two eyes.
+            for v in y - 4..y + 34 {
+                for u in 56..106i32 { let q = (v * SW + u).to_u64(); if c.page[q] != INK { c.page[q] = DUSK } }
+            }
+            for m in [-1i32, 1] {
+                stare(
+                    mut c.page, c.size, 80 + m * 4, y + 13, 2, (a.mx / GRAIN).to_i32(), (a.my / GRAIN).to_i32(),
+                    blinks(a.clock, i.to_f32())
+                )
+            }
         }
-        tell(mut c.page, c.size, 114, y + 2, if known { b.name() } else { "???" }, if known { b.colour() } else { DUST })
+        tell(
+            mut c.page, c.size, 114, y + 2, if known { b.name() } else { "???" }, if known { b.colour() } else { DUST }
+        )
         ends(mut c.page, c.size, 420, y + 5, b.cause(), DUST)
-        say(mut c.page, c.size, 114, y + 20, if known { b.habit() } else { "you have not met yet" }, if known { SNOW } else { CLAY })
+        say(
+            mut c.page, c.size, 114, y + 20, if known { b.habit() } else { "you have not met yet" },
+            if known { SNOW } else { CLAY }
+        )
     }
     mid(mut c.page, c.size, SW / 2, 247, "met ${a.save.known()} of ${BREEDS.len()}", DUST)
     let rows = a.rows()
     for i in 0..rows.len() { c.word(rows[i], i == a.at) }
 }
 
-/// The latest runs, like a list of commits.
+/// Recent runs, styled like a commit log.
 fn Painter.history(mut c: Painter, a: App) {
     c.black()
     tell(mut c.page, c.size, 60, 24, "$ git log", ROSE)
@@ -280,14 +362,20 @@ fn Painter.history(mut c: Painter, a: App) {
     for i in 0..std.num.min(a.save.log.len(), 5) {
         let y = 56 + i.to_i32() * 36
         inked(mut c.page, c.size, 62, y + 3, a.save.log[i].hero, SNOW, 2)
-        let what = if a.save.log[i].won { "refactored ${clip(a.save.log[i].by, 19)}" } else { "killed by ${clip(a.save.log[i].by, 20)}" }
+        let what = if a.save.log[i].won {
+            "refactored ${clip(a.save.log[i].by, 19)}"
+        } else {
+            "killed by ${clip(a.save.log[i].by, 20)}"
+        }
         tell(mut c.page, c.size, 86, y, what, if a.save.log[i].won { MINT } else { SNOW })
-        say(mut c.page, c.size, 86, y + 18, "${clip(a.save.log[i].project, 28)}, ${LEVELS[a.save.log[i].level].name()}, ${clock_of(a.save.log[i].seconds)}", DUST)
+        let project = clip(a.save.log[i].project, 28)
+        let level = LEVELS[a.save.log[i].level].name()
+        say(mut c.page, c.size, 86, y + 18, "$project, $level, ${clock_of(a.save.log[i].seconds)}", DUST)
     }
     for q in a.rows() { c.word(q, true) }
 }
 
-/// The function that did it, as it is in the file.
+/// The function that killed the player, as written in its file.
 priv fn Painter.evidence(mut c: Painter, r: Run, b: u64, x: i32, y: i32, w: i32, most: u64) {
     let f = r.survey.blocks[b].file
     let from = r.survey.blocks[b].from
@@ -296,7 +384,7 @@ priv fn Painter.evidence(mut c: Painter, r: Run, b: u64, x: i32, y: i32, w: i32,
     fill(mut c.page, c.size, x, y, w, 13 + n.to_i32() * 9, SOOT, 1.0)
     fill(mut c.page, c.size, x, y, w, 10, DUSK, 1.0)
     say(mut c.page, c.size, x + 3, y + 1, tail(r.survey.place(b), (w / 6 - 1).to_u64()), AMBER)
-    // Lines keep their shape, but what all of them are indented by goes.
+    // Keep relative indentation, but remove the common indent.
     let shift: u64 = 99
     for i in 0..n {
         let l = r.survey.files[f].line(from + i)
@@ -309,13 +397,15 @@ priv fn Painter.evidence(mut c: Painter, r: Run, b: u64, x: i32, y: i32, w: i32,
         for q in tokens(l) {
             for k in q.from..q.to {
                 if k < shift || l[k] <= ' ' || (k - shift).to_i32() * 6 + 10 > w { continue }
-                letter(mut c.page, c.size, x + 3 + (k - shift).to_i32() * 6, y + 12 + i.to_i32() * 9, l[k], paint_of(q.hue))
+                letter(
+                    mut c.page, c.size, x + 3 + (k - shift).to_i32() * 6, y + 12 + i.to_i32() * 9, l[k], paint_of(q.hue)
+                )
             }
         }
     }
 }
 
-/// What a run was good for. It can earn both, so each has a line of its own.
+/// What a run earned. It can earn both, so each has its own line.
 priv fn Painter.earned(mut c: Painter, t: Tally) {
     let both = t.record && !t.heroes.is_empty()
     if t.record { seal_mid(mut c.page, c.size, SW / 2, if both { 200 } else { 208 }, "NEW FASTEST RUN", INK, SUN) }
@@ -324,7 +414,11 @@ priv fn Painter.earned(mut c: Painter, t: Tally) {
     for k in t.heroes { names.push(HEROES[k].name()) }
     let text = "you can play as ${std.text.join(names, " and ")} now"
     let y = if both { 220 } else { 211 }
-    if span(text) < SW - 20 { tell_mid(mut c.page, c.size, SW / 2, y, text, MINT) } else { mid(mut c.page, c.size, SW / 2, y + 3, text, MINT) }
+    if span(text) < SW - 20 {
+        tell_mid(mut c.page, c.size, SW / 2, y, text, MINT)
+    } else {
+        mid(mut c.page, c.size, SW / 2, y + 3, text, MINT)
+    }
 }
 
 fn Painter.ending(mut c: Painter, a: App) {
@@ -348,18 +442,42 @@ fn Painter.ending(mut c: Painter, a: App) {
         let shiver = (std.f32.sin(a.clock * 50.0) * (1.0 - ease(0.6, 1.6, a.run.t)) * 4.0).to_i32()
         let what = if a.run.bang.len() > 0 { clip(a.run.bang, 34) } else { name.clone() }
         banner(mut c.page, c.size, SW / 2 + shiver, 16, what, ROSE, fit(what, 440, 3))
-        tell_mid(mut c.page, c.size, SW / 2, 48, if a.run.bang.len() > 0 { "blew up next to you" } else if b == a.run.floor.boss { "got you, all ${a.run.survey.blocks[b].lines()} lines of it" } else { let q = a.run.survey.traits(b).breed; "${q.name()}: ${q.habit()}" }, DUST)
+        tell_mid(
+            mut c.page, c.size, SW / 2, 48,
+            if a.run.bang.len() > 0 {
+                "blew up next to you"
+            } else if b == a.run.floor.boss {
+                "got you, all ${a.run.survey.blocks[b].lines()} lines of it"
+            } else {
+                let q = a.run.survey.traits(b).breed
+                "${q.name()}: ${q.habit()}"
+            },
+            DUST
+        )
     }
     // Facts on the left, the code on the right.
-    let facts: [(str, str); 4] = [("time", clock_of(a.run.time.to_u64())), ("floor", "${a.run.depth + 1}/${a.run.floors.len()}"), ("kills", "${a.run.kills}"), ("clean", "${a.run.clean}/${a.run.rooms}")]
+    let facts: [(str, str); 4] = [
+        ("time", clock_of(a.run.time.to_u64())), ("floor", "${a.run.depth + 1}/${a.run.floors.len()}"),
+        ("kills", "${a.run.kills}"), ("clean", "${a.run.clean}/${a.run.rooms}")
+    ]
     for i in 0..4u64 {
         let y = 80 + i.to_i32() * 19
         tell(mut c.page, c.size, 18, y, facts[i].0, DUST)
         tell(mut c.page, c.size, 90, y, facts[i].1, SNOW)
     }
-    if !won && b == a.run.floor.boss { effigy(mut c.page, c.size, a.run.form(), 40, 176, look.tx, look.ty, a.clock, blinks(a.clock, 0.0)) } else if !won && a.run.bang.len() == 0 { let q = a.run.survey.traits(b).breed; toy(mut c.page, c.size, q, 40, 176, 14, q.colour(), look) } else if won { figure(mut c.page, c.size, 40, 194, a.run.hero, 0.0, SNOW, 3) }
+    if !won && b == a.run.floor.boss {
+        effigy(mut c.page, c.size, a.run.form(), 40, 176, look.tx, look.ty, a.clock, blinks(a.clock, 0.0))
+    } else if !won && a.run.bang.len() == 0 {
+        let q = a.run.survey.traits(b).breed
+        toy(mut c.page, c.size, q, 40, 176, 14, q.colour(), look)
+    } else if won {
+        figure(mut c.page, c.size, 40, 194, a.run.hero, 0.0, SNOW, 3)
+    }
     let n = std.num.min(a.run.owned.len(), 8)
-    for i in 0..n { let e = a.run.shelf[a.run.owned[a.run.owned.len() - n + i]].gives; package(mut c.page, c.size, 78 + (i % 4).to_i32() * 20, 166 + (i / 4).to_i32() * 19, e, 1) }
+    for i in 0..n {
+        let e = a.run.shelf[a.run.owned[a.run.owned.len() - n + i]].gives
+        package(mut c.page, c.size, 78 + (i % 4).to_i32() * 20, 166 + (i / 4).to_i32() * 19, e, 1)
+    }
     c.evidence(a.run, b, 176, 82, 288, 11)
     if a.tally is .Some(t) { c.earned(t) }
     if a.run.t > (if won { DAYLIGHT + 1.2 } else { 1.4 }) {

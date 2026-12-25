@@ -1,36 +1,38 @@
-/// The monsters, drawn: toys, each with one thing about it that is a little odd. They look harmless until
-/// they are about to do something: then they stare.
+/// Monster sprites: toys that each have one odd detail. They look harmless until they are about to act,
+/// then they stare.
 namespace codebasement
 
-/// How somebody looks right now.
+/// A monster's current expression and pose.
 @derive(Copy)
 pub struct Mood {
-    /// What it looks at.
+    /// The point it looks at.
     pub tx: i32
     pub ty: i32
-    /// 0 is calm, 1 stares, 2 is dizzy.
+    /// 0 is calm, 1 staring, 2 dizzy.
     pub face: u64
     pub clock: f32
-    /// 1 when it is there, 0 when it has vanished.
+    /// 1 when visible, 0 when vanished.
     pub seen: f32
-    /// How fast it walks, from 0 to 1.
+    /// Walk speed, from 0 to 1.
     pub walk: f32
-    /// Where a shield or an aim points, and how much is left of the shield.
+    /// Shield or aim angle, and how much of the shield is left.
     pub turn: f32
     pub shield: f32
     pub ways: u64
-    /// Seconds until it goes off, or layers it still has inside.
+    /// Seconds until it goes off, or layers left inside.
     pub left: u64
-    /// How soon it does what it is about to do, from 0 to 1.
+    /// How close its next action is, from 0 to 1.
     pub soon: f32
 }
 
-pub fn calm(tx: i32, ty: i32, clock: f32) -> Mood { Mood { tx, ty, face: 0, clock, seen: 1.0, walk: 0.0, turn: 0.35, shield: 1.0, ways: 7, left: 2, soon: 0.0 } }
+pub fn calm(tx: i32, ty: i32, clock: f32) -> Mood {
+    Mood { tx, ty, face: 0, clock, seen: 1.0, walk: 0.0, turn: 0.35, shield: 1.0, ways: 7, left: 2, soon: 0.0 }
+}
 
-/// 0 for a moment every few seconds, so that eyes can blink.
+/// True for a moment every few seconds, for blinking.
 fn blinks(clock: f32, k: f32) -> bool { std.f32.fract((clock + k * 1.7) / 4.7) < 0.03 }
 
-/// A little square eye.
+/// A small square eye.
 fn mild(mut out: [u32], s: Size, x: i32, y: i32, e: i32, dx: i32, dy: i32, shut: bool) {
     if shut { fill(mut out, s, x - e, y, e * 2 + 1, 1, INK, 1.0); return }
     fill(mut out, s, x - e, y - e, e * 2 + 1, e * 2 + 1, INK, 1.0)
@@ -39,34 +41,47 @@ fn mild(mut out: [u32], s: Size, x: i32, y: i32, e: i32, dx: i32, dy: i32, shut:
     fill(mut out, s, x - p / 2 + dx, y - p / 2 + dy, p, p + 1, INK, 1.0)
 }
 
-/// A big round eye that has found something.
+/// A large round eye with a pupil that tracks a target.
 @overflow(wrap)
 pub fn stare(mut out: [u32], s: Size, x: i32, y: i32, r: i32, tx: i32, ty: i32, shut: bool) {
     if shut { fill(mut out, s, x - r, y, r * 2 + 1, 1, INK, 1.0); return }
     let edge = (r.to_f32() + 1.2) * (r.to_f32() + 1.2)
     let white = (r.to_f32() + 0.2) * (r.to_f32() + 0.2)
-    for v in -r - 1..r + 2 { for u in -r - 1..r + 2 { let q = (u * u + v * v).to_f32(); if q <= edge { dot(mut out, s, x + u, y + v, if q <= white { SNOW } else { INK }) } } }
+    for v in -r - 1..r + 2 {
+        for u in -r - 1..r + 2 {
+            let q = (u * u + v * v).to_f32()
+            if q <= edge { dot(mut out, s, x + u, y + v, if q <= white { SNOW } else { INK }) }
+        }
+    }
     let p = std.num.max((r.to_f32() * 0.55 + 0.5).to_i32(), 1)
     let dx = (tx - x).to_f32()
     let dy = (ty - y).to_f32()
     let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
-    // It never touches the edge, or the white would look like a moon.
+    // Keep the pupil off the edge, or the eye reads as a crescent.
     let far = (if r > 3 { r - p - 1 } else { r - p }).to_f32() * 0.95 * std.f32.min(d / 12.0, 1.0)
     let px = x + std.f32.round(dx / d * far).to_i32()
     let py = y + std.f32.round(dy / d * far).to_i32()
-    // A small one looks along one side only.
+    // Small eyes only look along one axis.
     if r < 5 && px != x && py != y { if std.f32.abs(dx) > std.f32.abs(dy) { py = y } else { px = x } }
     let ring = (p.to_f32() + 0.3) * (p.to_f32() + 0.3)
-    for v in -p..p + 1 { for u in -p..p + 1 { if (u * u + v * v).to_f32() <= ring { dot(mut out, s, px + u, py + v, INK) } } }
+    for v in -p..p + 1 {
+        for u in -p..p + 1 { if (u * u + v * v).to_f32() <= ring { dot(mut out, s, px + u, py + v, INK) } }
+    }
     if r > 2 { let h = (p + 1) / 2; fill(mut out, s, px - h, py - h, h, h, SNOW, 1.0) }
 }
 
 /// A closed smile.
 fn smirk(mut out: [u32], s: Size, x: i32, y: i32, w: i32) {
-    for u in -w..w + 1 { let k = w * w - u * u; fill(mut out, s, x + u, y + k * std.num.min(3, (w + 1) / 2) / (w * w), 1, if std.num.max(u, -u) > w - 2 { 1 } else { 2 }, INK, 1.0) }
+    for u in -w..w + 1 {
+        let k = w * w - u * u
+        fill(
+            mut out, s, x + u, y + k * std.num.min(3, (w + 1) / 2) / (w * w), 1,
+            if std.num.max(u, -u) > w - 2 { 1 } else { 2 }, INK, 1.0
+        )
+    }
 }
 
-/// A smile with teeth. Only a few have one.
+/// A toothy grin. Only a few kinds have one.
 fn grin(mut out: [u32], s: Size, x: i32, y: i32, w: i32, h: i32) {
     for u in -w..w + 1 {
         let k = std.f32.sqrt(1.0 - (u * u).to_f32() / ((w * w).to_f32() + 1.0))
@@ -83,18 +98,28 @@ fn horns(mut out: [u32], s: Size, x: i32, y: i32, r: i32) {
                 let w = std.num.max(5 - k / 2, 1)
                 let u = x + m * (r / 2 + k * 9 / 10) - w / 2
                 let v = y - r * 72 / 100 - k
-                if pass == 0 { fill(mut out, s, u - 1, v - 1, w + 2, 3, INK, 1.0) } else { fill(mut out, s, u, v, w, 1, if k > 4 { SNOW } else { SAND }, 1.0) }
+                if pass == 0 {
+                    fill(mut out, s, u - 1, v - 1, w + 2, 3, INK, 1.0)
+                } else {
+                    fill(mut out, s, u, v, w, 1, if k > 4 { SNOW } else { SAND }, 1.0)
+                }
             }
         }
     }
 }
 
-/// Little stars round the head of somebody who has hit a wall.
+/// Stars circling the head after hitting a wall.
 priv fn stars(mut out: [u32], s: Size, x: i32, y: i32, r: i32, clock: f32) {
-    for i in 0..3u64 { let (sn, c) = std.f32.sin_cos(clock * 5.0 + i.to_f32() * 2.094); let u = x + (c * r.to_f32()).to_i32(); let v = y + (sn * r.to_f32() * 0.35).to_i32(); fill(mut out, s, u - 1, v, 3, 1, SUN, 1.0); fill(mut out, s, u, v - 1, 1, 3, SUN, 1.0) }
+    for i in 0..3u64 {
+        let (sn, c) = std.f32.sin_cos(clock * 5.0 + i.to_f32() * 2.094)
+        let u = x + (c * r.to_f32()).to_i32()
+        let v = y + (sn * r.to_f32() * 0.35).to_i32()
+        fill(mut out, s, u - 1, v, 3, 1, SUN, 1.0)
+        fill(mut out, s, u, v - 1, 1, 3, SUN, 1.0)
+    }
 }
 
-/// One of a kind, with its middle at `(x, y)`, `r` pixels big.
+/// Draws one monster of a kind centred at `(x, y)`, `r` pixels in radius.
 pub fn toy(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u32, m: Mood) {
     let ry = r * 94 / 100
     let shut = blinks(m.clock, x.to_f32() * 0.13)
@@ -104,39 +129,68 @@ pub fn toy(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u
     let ex = (r.to_f32() * 0.36 + 0.5).to_i32()
     let side: i32 = if m.tx > x + 4 { 1 } else if m.tx < x - 4 { -1 } else { 0 }
     let there = if m.seen > 0.97 { 1.0f32 } else { m.seen }
-    // Feet, in turns.
+    // Alternating feet.
     if breed != Breed.Ghost && !(breed == Breed.Roller && m.walk > 1.5) {
         for q in [-1i32, 1] {
-            let up = (std.f32.max(std.f32.sin(m.clock * 13.0) * q.to_f32(), 0.0) * std.f32.min(m.walk, 1.0) * 2.5 + 0.4).to_i32()
-            bead(mut out, s, x + q * r * 45 / 100, y + ry - up, std.num.max(r / 4, 2), std.num.max(r / 6, 2), blend(own, SOOT, 0.25), there)
+            let up = (
+                std.f32.max(std.f32.sin(m.clock * 13.0) * q.to_f32(), 0.0) * std.f32.min(m.walk, 1.0) * 2.5 + 0.4
+            ).to_i32()
+            bead(
+                mut out, s, x + q * r * 45 / 100, y + ry - up, std.num.max(r / 4, 2), std.num.max(r / 6, 2),
+                blend(own, SOOT, 0.25), there
+            )
         }
     }
     match breed {
         .Spiker => {
-            // One for every branch.
+            // One limb per branch.
             for pass in 0..2u64 { for i in 0..m.ways {
                 let (sn, c) = std.f32.sin_cos(m.turn + i.to_f32() * 6.2831853 / m.ways.to_f32())
                 for k in 0..(3 + (m.soon * 3.0).to_i32()) {
                     let q = (r + k).to_f32()
                     let u = x + std.f32.round(c * q).to_i32()
                     let v = y + std.f32.round(sn * q).to_i32()
-                    if pass == 0 { fill(mut out, s, u - 1, v - 1, 4, 4, INK, there) } else { fill(mut out, s, u, v, 2, 2, if k > 2 { SNOW } else { SUN }, there) }
+                    if pass == 0 {
+                        fill(mut out, s, u - 1, v - 1, 4, 4, INK, there)
+                    } else {
+                        fill(mut out, s, u, v, 2, 2, if k > 2 { SNOW } else { SUN }, there)
+                    }
                 }
             } }
         }
         .Thrower | .Builder | .Copycat | .Timer | .Switcher | .Getter => { behind(mut out, s, breed, x, y, r, own, m) }
-        .Brute => { for q in [-1i32, 1] { bead(mut out, s, x + q * (r + 1), y + r / 3 + (std.f32.sin(m.clock * 7.0) * q.to_f32() * m.walk * 2.0).to_i32(), 3, 5, blend(own, SOOT, 0.15), there) } }
+        .Brute => {
+            for q in [-1i32, 1] {
+                bead(
+                    mut out, s, x + q * (r + 1),
+                    y + r / 3 + (std.f32.sin(m.clock * 7.0) * q.to_f32() * m.walk * 2.0).to_i32(), 3, 5,
+                    blend(own, SOOT, 0.15), there
+                )
+            }
+        }
         _ => {}
     }
     // The body.
     match breed {
-        .Splitter => { for q in [-1i32, 1] { bead(mut out, s, x + q * r * 55 / 100, y, r * 72 / 100, ry * 80 / 100, own, there) } }
+        .Splitter => {
+            for q in [-1i32, 1] { bead(mut out, s, x + q * r * 55 / 100, y, r * 72 / 100, ry * 80 / 100, own, there) }
+        }
         .Sniper => { bead(mut out, s, x, y - 1, r * 88 / 100, r * 108 / 100, own, there) }
         .Ghost => {
             let t = 0.25 + 0.75 * m.seen
             bead(mut out, s, x, y, r, ry, own, t)
-            // Its hem moves.
-            for u in -r + 1..r { let w = (std.f32.sin(u.to_f32() * 1.1 + m.clock * 5.0) * 1.6).to_i32() + 2; for v in 0..(ry / 2 + w) { if mesh(x + u, y + ry / 2 + v, t) { dot(mut out, s, x + u, y + ry / 2 + v, if v + 1 == ry / 2 + w { INK } else { blend(own, DUST, 0.35) }) } } }
+            // The hem moves.
+            for u in -r + 1..r {
+                let w = (std.f32.sin(u.to_f32() * 1.1 + m.clock * 5.0) * 1.6).to_i32() + 2
+                for v in 0..(ry / 2 + w) {
+                    if mesh(x + u, y + ry / 2 + v, t) {
+                        dot(
+                            mut out, s, x + u, y + ry / 2 + v,
+                            if v + 1 == ry / 2 + w { INK } else { blend(own, DUST, 0.35) }
+                        )
+                    }
+                }
+            }
         }
         .Logger | .Builder | .Nested | .Switcher | .Getter => { trunk(mut out, s, breed, x, y, r, own, m) }
         _ => { bead(mut out, s, x, y, r, ry, own, there) }
@@ -145,17 +199,36 @@ pub fn toy(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u
     if there < 0.45 && breed != Breed.Ghost { return }
 
     // The face.
-    if breed is .Logger | .Timer | .Thrower | .Builder | .Nested | .Switcher | .Helper | .Copycat | .Getter | .Regex { odd_face(mut out, s, breed, x, y, r, own, m, shut); if m.face == 2 { stars(mut out, s, x, y - r - 3, r, m.clock) } }
+    if breed is .Logger | .Timer | .Thrower | .Builder | .Nested | .Switcher | .Helper | .Copycat | .Getter | .Regex {
+        odd_face(mut out, s, breed, x, y, r, own, m, shut)
+        if m.face == 2 { stars(mut out, s, x, y - r - 3, r, m.clock) }
+    }
     else if m.face == 2 {
-        for q in [-1i32, 1] { if breed == Breed.Sniper && q > 0 { continue }; let u = if breed == Breed.Sniper { x } else if breed == Breed.Splitter { x + q * r * 55 / 100 } else { x + q * ex }; for k in -2i32..3 { dot(mut out, s, u + k, ey + k, INK); dot(mut out, s, u + k, ey - k, INK) } }
+        for q in [-1i32, 1] {
+            if breed == Breed.Sniper && q > 0 { continue }
+            let u = if breed == Breed.Sniper {
+                x
+            } else if breed == Breed.Splitter {
+                x + q * r * 55 / 100
+            } else {
+                x + q * ex
+            }
+            for k in -2i32..3 { dot(mut out, s, u + k, ey + k, INK); dot(mut out, s, u + k, ey - k, INK) }
+        }
         fill(mut out, s, x - 2, y + r * 4 / 10, 5, 2, INK, 1.0)
         stars(mut out, s, x, y - r - 3, r, m.clock)
     } else if m.face == 1 {
         match breed {
             .Splitter => { for q in [-1i32, 1] { stare(mut out, s, x + q * r * 55 / 100, ey, big, m.tx, m.ty, false) } }
-            .Sniper => { stare(mut out, s, x, ey - 1, big + 2, m.tx, m.ty, false); fill(mut out, s, x - big - 3, ey - big - 4, big * 2 + 7, 2, INK, 1.0) }
+            .Sniper => {
+                stare(mut out, s, x, ey - 1, big + 2, m.tx, m.ty, false)
+                fill(mut out, s, x - big - 3, ey - big - 4, big * 2 + 7, 2, INK, 1.0)
+            }
             .Roller => { stare(mut out, s, x, ey + 1, big + 2, m.tx, m.ty, false) }
-            .Ghost => { for q in [-1i32, 1] { oval(mut out, s, (x + q * ex).to_f32(), ey.to_f32(), 2.0, 3.0, INK, 1.0) }; oval(mut out, s, x.to_f32(), (y + r / 3).to_f32(), 2.0, 3.0, INK, 1.0) }
+            .Ghost => {
+                for q in [-1i32, 1] { oval(mut out, s, (x + q * ex).to_f32(), ey.to_f32(), 2.0, 3.0, INK, 1.0) }
+                oval(mut out, s, x.to_f32(), (y + r / 3).to_f32(), 2.0, 3.0, INK, 1.0)
+            }
             _ => {
                 for q in [-1i32, 1] { stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, shut) }
                 if breed == Breed.Brute { grin(mut out, s, x, y + r * 4 / 10, r * 5 / 10, 4) }
@@ -169,29 +242,46 @@ pub fn toy(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u
             .Splitter => { for q in [-1i32, 1] { mild(mut out, s, x + q * r * 55 / 100, ey, e, side, 0, shut) } }
             .Sniper => { mild(mut out, s, x, ey, e + 1, side, 0, shut) }
             .Roller => { stare(mut out, s, x, ey + 1, big + 1, m.tx, m.ty, shut) }
-            .Ghost => { for q in [-1i32, 1] { fill(mut out, s, x + q * ex - 1, ey - 1, 2, 4, INK, there + 0.3) }; fill(mut out, s, x - 1, y + r / 3, 2, 2, INK, there + 0.3) }
+            .Ghost => {
+                for q in [-1i32, 1] { fill(mut out, s, x + q * ex - 1, ey - 1, 2, 4, INK, there + 0.3) }
+                fill(mut out, s, x - 1, y + r / 3, 2, 2, INK, there + 0.3)
+            }
             .Blinker => {
-                // It waits for something, and looks up at the dots.
+                // Waiting: looks up at the dots.
                 for q in [-1i32, 1] { stare(mut out, s, x + q * big, ey, std.num.max(big - 1, 2), x, y - 60, shut) }
                 fill(mut out, s, x - 1, y + r * 4 / 10, 3, 2, INK, 1.0)
             }
             .Listener => {
-                // Nothing to see here.
+                // Looks away innocently.
                 let away: i32 = if std.f32.fract(m.clock * 0.21) < 0.5 { 1 } else { -1 }
                 for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey, e, away, -1, shut) }
                 fill(mut out, s, x + away, y + r * 4 / 10, 2, 2, INK, 1.0)
             }
-            .Brute => { for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey, e, side, 0, shut) }; fill(mut out, s, x - r / 3, y + r * 4 / 10, r * 2 / 3, 2, INK, 1.0) }
-            _ => { for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey, e, side, 0, shut) }; fill(mut out, s, x - 1, y + r * 45 / 100, 3, 1, INK, 1.0) }
+            .Brute => {
+                for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey, e, side, 0, shut) }
+                fill(mut out, s, x - r / 3, y + r * 4 / 10, r * 2 / 3, 2, INK, 1.0)
+            }
+            _ => {
+                for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey, e, side, 0, shut) }
+                fill(mut out, s, x - 1, y + r * 45 / 100, 3, 1, INK, 1.0)
+            }
         }
     }
-    if breed == Breed.Blinker && m.seen > 0.9 { for i in 0..3i32 { let up: i32 = if (m.clock * 4.0).to_i32() % 3 == i { 2 } else { 0 }; block(mut out, s, x - 5 + i * 4, y - r - 6 - up, 2, 2, SNOW) } }
+    if breed == Breed.Blinker && m.seen > 0.9 {
+        for i in 0..3i32 {
+            let up: i32 = if (m.clock * 4.0).to_i32() % 3 == i { 2 } else { 0 }
+            block(mut out, s, x - 5 + i * 4, y - r - 6 - up, 2, 2, SNOW)
+        }
+    }
     if breed == Breed.Roller {
-        // The loop goes round and round it.
+        // The loop spins around it.
         let speed: f32 = if m.face == 2 { 0.5 } else { 2.0 + m.soon * 9.0 + if m.walk > 1.5 { 9.0 } else { 0.0 } }
         for i in 0..12u64 {
             let (sn, c) = std.f32.sin_cos(m.clock * speed + i.to_f32() * 0.5236)
-            block(mut out, s, x + (c * (r + 5).to_f32()).to_i32() - 1, y + (sn * (r + 4).to_f32()).to_i32() - 1, 2, 2, if i % 4 == 0 { SNOW } else { LEMON })
+            block(
+                mut out, s, x + (c * (r + 5).to_f32()).to_i32() - 1, y + (sn * (r + 4).to_f32()).to_i32() - 1, 2, 2,
+                if i % 4 == 0 { SNOW } else { LEMON }
+            )
         }
     }
     if breed == Breed.Warden && m.shield > 0.0 {
@@ -202,48 +292,79 @@ pub fn toy(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u
             let q = (r + 5).to_f32()
             let px = x + std.f32.round(c * q).to_i32()
             let py = y + std.f32.round(sn * q).to_i32()
-            if pass == 0 { fill(mut out, s, px - 2, py - 2, 5, 5, INK, 1.0) } else { fill(mut out, s, px - 1, py - 1, 3, 3, if i > 3 && i < 9 { SNOW } else { AQUA }, 1.0) }
+            if pass == 0 {
+                fill(mut out, s, px - 2, py - 2, 5, 5, INK, 1.0)
+            } else {
+                fill(mut out, s, px - 1, py - 1, 3, 3, if i > 3 && i < 9 { SNOW } else { AQUA }, 1.0)
+            }
         } }
     }
 }
 
-// The second ten
+// Kinds 11 to 20
 // --------------
 
-/// What is behind the body.
+/// Parts drawn behind the body.
 priv fn behind(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u32, m: Mood) {
     match breed {
         .Thrower => {
-            // Two arms, and something held up high.
+            // Two arms holding something overhead.
             let up = r + 3 + (m.soon * 4.0).to_i32()
-            for q in [-1i32, 1] { rod(mut out, s, Point { x: (x + q * r * 7 / 10).to_f32(), y: y.to_f32() }, Point { x: (x + q * 4).to_f32(), y: (y - up).to_f32() }, 2.6, 2.6, INK, INK); rod(mut out, s, Point { x: (x + q * r * 7 / 10).to_f32(), y: y.to_f32() }, Point { x: (x + q * 4).to_f32(), y: (y - up).to_f32() }, 1.6, 1.6, own, own) }
-            if m.face != 2 { block(mut out, s, x - 4, y - up - 6, 9, 8, if m.soon > 0.0 && std.f32.fract(m.clock * 9.0) < 0.5 { SNOW } else { ROSE }); fill(mut out, s, x, y - up - 5, 1, 4, INK, 1.0); fill(mut out, s, x, y - up, 1, 1, INK, 1.0) }
+            for q in [-1i32, 1] {
+                rod(
+                    mut out, s, Point { x: (x + q * r * 7 / 10).to_f32(), y: y.to_f32() },
+                    Point { x: (x + q * 4).to_f32(), y: (y - up).to_f32() }, 2.6, 2.6, INK, INK
+                )
+                rod(
+                    mut out, s, Point { x: (x + q * r * 7 / 10).to_f32(), y: y.to_f32() },
+                    Point { x: (x + q * 4).to_f32(), y: (y - up).to_f32() }, 1.6, 1.6, own, own
+                )
+            }
+            if m.face != 2 {
+                block(
+                    mut out, s, x - 4, y - up - 6, 9, 8,
+                    if m.soon > 0.0 && std.f32.fract(m.clock * 9.0) < 0.5 { SNOW } else { ROSE }
+                )
+                fill(mut out, s, x, y - up - 5, 1, 4, INK, 1.0)
+                fill(mut out, s, x, y - up, 1, 1, INK, 1.0)
+            }
         }
         .Timer => {
             // Two bells and a hammer, like an alarm clock.
             let ring = if m.soon > 0.0 { (std.f32.sin(m.clock * 60.0) * 1.8).to_i32() } else { 0 }
-            for q in [-1i32, 1] { bead(mut out, s, x + q * r * 62 / 100 + ring, y - r * 88 / 100, std.num.max(r * 36 / 100, 3), std.num.max(r * 28 / 100, 2), SUN, 1.0) }
+            for q in [-1i32, 1] {
+                bead(
+                    mut out, s, x + q * r * 62 / 100 + ring, y - r * 88 / 100, std.num.max(r * 36 / 100, 3),
+                    std.num.max(r * 28 / 100, 2), SUN, 1.0
+                )
+            }
             block(mut out, s, x - 1 + ring, y - r - 4, 2, 5, FOG)
         }
         .Copycat => {
-            // Its shot is ready.
+            // Loaded shot.
             let (sn, c) = std.f32.sin_cos(m.turn)
-            inked(mut out, s, x + (c * (r + 5).to_f32()).to_i32() - 2, y + (sn * (r + 5).to_f32()).to_i32() - 4, ';', SNOW, 1)
+            inked(
+                mut out, s, x + (c * (r + 5).to_f32()).to_i32() - 2, y + (sn * (r + 5).to_f32()).to_i32() - 4, ';',
+                SNOW, 1
+            )
         }
         _ => {}
     }
 }
 
-/// Bodies that aren't round.
+/// Bodies that are not round.
 @overflow(wrap)
 priv fn trunk(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u32, m: Mood) {
     let ry = r * 94 / 100
     match breed {
         .Logger => {
-            // Low and wide, with a drop on its chin.
+            // Low and wide, with a drip on its chin.
             bead(mut out, s, x, y + r * 14 / 100, r * 112 / 100, r * 80 / 100, own, 1.0)
             let long = 2 + (std.f32.fract(m.clock * 1.6) * 4.0).to_i32()
-            for q in [-6i32, 5] { fill(mut out, s, x + q * r / 10 - 1, y + r * 70 / 100, 4, long + 4, INK, 1.0); fill(mut out, s, x + q * r / 10, y + r * 70 / 100, 2, long + 3, blend(own, INK, 0.45), 1.0) }
+            for q in [-6i32, 5] {
+                fill(mut out, s, x + q * r / 10 - 1, y + r * 70 / 100, 4, long + 4, INK, 1.0)
+                fill(mut out, s, x + q * r / 10, y + r * 70 / 100, 2, long + 3, blend(own, INK, 0.45), 1.0)
+            }
         }
         .Builder => {
             // A brick with a helmet.
@@ -257,17 +378,21 @@ priv fn trunk(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own
             fill(mut out, s, x - h - 1, y - h + 2, h * 2 + 3, 2, SUN, 1.0)
         }
         .Nested => {
-            // An egg, with a seam for each one that is still inside.
+            // An egg with a seam for each layer left inside.
             bead(mut out, s, x, y, r * 90 / 100, r * 108 / 100, own, 1.0)
             for k in 0..m.left {
                 let v = y + r * 30 / 100 + k.to_i32() * std.num.max(r * 30 / 100, 4)
-                let w = (std.f32.sqrt(std.f32.max(1.0 - ((v - y) * (v - y)).to_f32() / (r * r).to_f32() / 1.16, 0.0)) * r.to_f32() * 0.9).to_i32()
+                let w = (
+                    std.f32.sqrt(
+                        std.f32.max(1.0 - ((v - y) * (v - y)).to_f32() / (r * r).to_f32() / 1.16, 0.0)
+                    ) * r.to_f32() * 0.9
+                ).to_i32()
                 fill(mut out, s, x - w, v, w * 2 + 1, 1, INK, 1.0)
                 for u in -w + 1..w { if (u + 90) % 4 < 2 { dot(mut out, s, x + u, v + 1, SUN) } }
             }
         }
         .Switcher => {
-            // One half and the other. They change over when it is about to.
+            // Two halves that swap when it is about to act.
             let turn = m.soon > 0.0 && std.f32.fract(m.clock * (4.0 + m.soon * 8.0)) < 0.5
             for v in -ry - 1..ry + 2 { for u in -r - 1..r + 2 {
                 let a = u.to_f32()
@@ -276,7 +401,13 @@ priv fn trunk(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own
                 if q > (1.0 + 1.4 / r.to_f32()) * (1.0 + 1.4 / r.to_f32()) { continue }
                 let bend = (std.f32.sin(b / ry.to_f32() * 3.1416) * r.to_f32() * 0.32).to_i32()
                 let light = (u < bend) != turn
-                let body = if own != SNOW { own } else if light { if -a - b > r.to_f32() * 0.7 { SNOW } else { FOG } } else { if a + b > r.to_f32() * 0.7 { DUSK } else { CLAY } }
+                let body = if own != SNOW {
+                    own
+                } else if light {
+                    if -a - b > r.to_f32() * 0.7 { SNOW } else { FOG }
+                } else {
+                    if a + b > r.to_f32() * 0.7 { DUSK } else { CLAY }
+                }
                 dot(mut out, s, x + u, y + v, if q > 1.0 { INK } else { body })
             } }
         }
@@ -285,17 +416,34 @@ priv fn trunk(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own
             bead(mut out, s, x, y, r, ry, own, 1.0)
             let open = if m.face == 1 { 0.68 } else { 0.42 + 0.05 * std.f32.sin(m.clock * 3.0) }
             let w = r.to_f32() * open
-            for k in 0..3u64 { let q = w * (1.0 - k.to_f32() * 0.28); oval(mut out, s, x.to_f32(), y.to_f32() + r.to_f32() * 0.28, q, q * 0.86, [INK, CLARET, INK][k], 1.0) }
-            if m.face == 1 { for k in 0..8u64 { let (sn, c) = std.f32.sin_cos(m.clock * -9.0 + k.to_f32() * 0.785); fill(mut out, s, x + (c * w * 0.74).to_i32(), y + r * 28 / 100 + (sn * w * 0.62).to_i32(), 1, 1, GRAPE, 1.0) } }
-            for q in [-1i32, 1] { fill(mut out, s, x + q * (w * 0.5).to_i32() - 1, y + r * 28 / 100 - (w * 0.80).to_i32(), 3, 2, SNOW, 1.0) }
+            for k in 0..3u64 {
+                let q = w * (1.0 - k.to_f32() * 0.28)
+                oval(mut out, s, x.to_f32(), y.to_f32() + r.to_f32() * 0.28, q, q * 0.86, [INK, CLARET, INK][k], 1.0)
+            }
+            if m.face == 1 {
+                for k in 0..8u64 {
+                    let (sn, c) = std.f32.sin_cos(m.clock * -9.0 + k.to_f32() * 0.785)
+                    fill(
+                        mut out, s, x + (c * w * 0.74).to_i32(), y + r * 28 / 100 + (sn * w * 0.62).to_i32(), 1, 1,
+                        GRAPE, 1.0
+                    )
+                }
+            }
+            for q in [-1i32, 1] {
+                fill(
+                    mut out, s, x + q * (w * 0.5).to_i32() - 1, y + r * 28 / 100 - (w * 0.80).to_i32(), 3, 2, SNOW, 1.0
+                )
+            }
         }
         _ => {}
     }
 }
 
-priv fn crossed(mut out: [u32], s: Size, x: i32, y: i32, c: u32) { for k in -2i32..3 { dot(mut out, s, x + k, y + k, c); dot(mut out, s, x + k, y - k, c) } }
+priv fn crossed(mut out: [u32], s: Size, x: i32, y: i32, c: u32) {
+    for k in -2i32..3 { dot(mut out, s, x + k, y + k, c); dot(mut out, s, x + k, y - k, c) }
+}
 
-/// Their faces, and what they wear in front.
+/// Faces and accessories, drawn in front of the body.
 priv fn odd_face(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, own: u32, m: Mood, shut: bool) {
     let e = std.num.max((r.to_f32() * 0.2 + 0.5).to_i32(), 2)
     let big = std.num.max((r.to_f32() * 0.28 + 0.5).to_i32(), 3)
@@ -305,30 +453,54 @@ priv fn odd_face(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, 
     let low = y + r * 42 / 100
     match breed {
         .Logger => {
-            // It never stops talking.
+            // Mouth always moving.
             for q in [-1i32, 1] { mild(mut out, s, x + q * ex, ey + 1, e, side, 0, shut) }
             let h = 1 + (std.f32.abs(std.f32.sin(m.clock * 11.0) + std.f32.sin(m.clock * 7.3)) * 2.2).to_i32()
             fill(mut out, s, x - r / 4, low - 1, r / 2 + 1, h + 1, INK, 1.0)
             if h > 2 { fill(mut out, s, x - r / 4 + 1, low + h - 2, r / 2 - 1, 1, ROSE, 1.0) }
         }
         .Timer => {
-            // The dial is its face; the hand goes round.
+            // A clock face with a moving hand.
             let w = (r * 66 / 100).to_f32()
             oval(mut out, s, x.to_f32(), y.to_f32() + 1.0, w + 1.0, w + 1.0, INK, 1.0)
-            oval(mut out, s, x.to_f32(), y.to_f32() + 1.0, w, w, if m.soon > 0.0 && std.f32.fract(m.clock * 8.0) < 0.5 { SUN } else { SNOW }, 1.0)
-            for q in [-1i32, 1] { fill(mut out, s, x + q * r * 30 / 100 - 1, y - 1, 2, if shut { 1 } else { 3 }, INK, 1.0) }
-            if m.soon > 0.0 { oval(mut out, s, x.to_f32(), (y + r * 36 / 100).to_f32(), 2.0, 2.0, INK, 1.0) } else { fill(mut out, s, x - 1, y + r * 34 / 100, 3, 1, INK, 1.0) }
-            if m.soon <= 0.0 && m.face != 2 { inked(mut out, s, x - 2, y - r * 150 / 100 - 9, (std.num.min(m.left, 9) + 48).to_u8(), if m.left < 3 { ROSE } else { SNOW }, 1) }
+            oval(
+                mut out, s, x.to_f32(), y.to_f32() + 1.0, w, w,
+                if m.soon > 0.0 && std.f32.fract(m.clock * 8.0) < 0.5 { SUN } else { SNOW }, 1.0
+            )
+            for q in [-1i32, 1] {
+                fill(mut out, s, x + q * r * 30 / 100 - 1, y - 1, 2, if shut { 1 } else { 3 }, INK, 1.0)
+            }
+            if m.soon > 0.0 {
+                oval(mut out, s, x.to_f32(), (y + r * 36 / 100).to_f32(), 2.0, 2.0, INK, 1.0)
+            } else {
+                fill(mut out, s, x - 1, y + r * 34 / 100, 3, 1, INK, 1.0)
+            }
+            if m.soon <= 0.0 && m.face != 2 {
+                inked(
+                    mut out, s, x - 2, y - r * 150 / 100 - 9, (std.num.min(m.left, 9) + 48).to_u8(),
+                    if m.left < 3 { ROSE } else { SNOW }, 1
+                )
+            }
         }
         .Thrower => {
-            for q in [-1i32, 1] { if m.face == 1 { stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, shut) } else { mild(mut out, s, x + q * ex, ey, e, side, 0, shut) } }
+            for q in [-1i32, 1] {
+                if m.face == 1 {
+                    stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, shut)
+                } else {
+                    mild(mut out, s, x + q * ex, ey, e, side, 0, shut)
+                }
+            }
             fill(mut out, s, x - 3, low, 7, 2, INK, 1.0)
             // Cross eyebrows.
-            for q in [-1i32, 1] { for k in 0..4i32 { fill(mut out, s, x + q * (2 + k) - (if q > 0 { 0 } else { 1 }), ey - e - 3 - k / 2, 2, 2, INK, 1.0) } }
+            for q in [-1i32, 1] {
+                for k in 0..4i32 {
+                    fill(mut out, s, x + q * (2 + k) - (if q > 0 { 0 } else { 1 }), ey - e - 3 - k / 2, 2, 2, INK, 1.0)
+                }
+            }
         }
         .Builder => {
             for q in [-1i32, 1] { mild(mut out, s, x + q * ex, y - 1, e, side, 0, shut) }
-            // A small door. Something looks out when it is about to open.
+            // A small door. Something peeks out when it is about to open.
             let w = std.num.max(r * 26 / 100, 3)
             fill(mut out, s, x - w, y + r * 34 / 100, w * 2 + 1, r * 52 / 100, INK, 1.0)
             if m.face == 1 { for q in [-1i32, 1] { fill(mut out, s, x + q * 2, y + r * 50 / 100, 1, 2, SUN, 1.0) } }
@@ -343,7 +515,12 @@ priv fn odd_face(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, 
             for q in [-1i32, 1] {
                 if m.face == 2 { crossed(mut out, s, x + q * ex, ey, if q < 0 { INK } else { SNOW }) }
                 else if m.face == 1 { stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, false) }
-                else { fill(mut out, s, x + q * ex - 1, ey - 1, 3, if shut { 1 } else { 4 }, if q < 0 { INK } else { SNOW }, 1.0) }
+                else {
+                    fill(
+                        mut out, s, x + q * ex - 1, ey - 1, 3, if shut { 1 } else { 4 }, if q < 0 { INK } else { SNOW },
+                        1.0
+                    )
+                }
             }
             fill(mut out, s, x - 4, low, 4, 1, INK, 1.0)
             fill(mut out, s, x, low, 5, 1, SNOW, 1.0)
@@ -359,22 +536,42 @@ priv fn odd_face(mut out: [u32], s: Size, breed: Breed, x: i32, y: i32, r: i32, 
             if m.face == 1 { hoop(mut out, s, x.to_f32(), y.to_f32(), r.to_f32() + 4.0, 0.7, MINT, 0.6) }
         }
         .Copycat => {
-            // Your letter, a little wrong.
+            // The player's character, slightly off.
             inked(mut out, s, x - 5, y - 9, '@', INK, 2)
-            for u in 0..5i32 { let bits = column('@', (4 - u).to_u64()).to_u32(); for v in 0..8i32 { if (bits >> v.to_u32()) & 1 == 1 { fill(mut out, s, x - 5 + u * 2, y - 9 + v * 2, 2, 2, SNOW, 1.0) } } }
+            for u in 0..5i32 {
+                let bits = column('@', (4 - u).to_u64()).to_u32()
+                for v in 0..8i32 {
+                    if (bits >> v.to_u32()) & 1 == 1 { fill(mut out, s, x - 5 + u * 2, y - 9 + v * 2, 2, 2, SNOW, 1.0) }
+                }
+            }
             fill(mut out, s, x - 6, y + r * 60 / 100, 13, 4, INK, 1.0)
             fill(mut out, s, x - 5, y + r * 60 / 100 + 1, 11, 2, COBALT, 1.0)
         }
         .Getter => {
-            for q in [-1i32, 1] { let u = x + q * r * 48 / 100; let v = y - r * 62 / 100; if m.face == 2 { crossed(mut out, s, u, v, INK) } else { stare(mut out, s, u, v, std.num.max(big - 1, 2), m.tx, m.ty, shut) } }
+            for q in [-1i32, 1] {
+                let u = x + q * r * 48 / 100
+                let v = y - r * 62 / 100
+                if m.face == 2 {
+                    crossed(mut out, s, u, v, INK)
+                } else {
+                    stare(mut out, s, u, v, std.num.max(big - 1, 2), m.tx, m.ty, shut)
+                }
+            }
         }
         .Regex => {
-            // Hair that nobody can read.
+            // Scribbled hair.
             for i in 0..9u64 {
                 let (sn, c) = std.f32.sin_cos(m.clock * (if m.face == 1 { 6.0 } else { 0.7 }) + i.to_f32() * 0.698)
-                inked(mut out, s, x + (c * (r + 4).to_f32()).to_i32() - 2, y + (sn * (r + 4).to_f32()).to_i32() - 4, "^$.*+?|()".byte(i), if i % 2 == 0 { FOAM } else { MATRIX }, 1)
+                inked(
+                    mut out, s, x + (c * (r + 4).to_f32()).to_i32() - 2, y + (sn * (r + 4).to_f32()).to_i32() - 4,
+                    "^$.*+?|()".byte(i), if i % 2 == 0 { FOAM } else { MATRIX }, 1
+                )
             }
-            if m.face == 1 { for q in [-1i32, 1] { stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, false) } } else { for q in [-1i32, 1] { crossed(mut out, s, x + q * ex, ey, INK) } }
+            if m.face == 1 {
+                for q in [-1i32, 1] { stare(mut out, s, x + q * (big + 1), ey, big, m.tx, m.ty, false) }
+            } else {
+                for q in [-1i32, 1] { crossed(mut out, s, x + q * ex, ey, INK) }
+            }
             fill(mut out, s, x - 3, low, 7, 1, INK, 1.0)
             fill(mut out, s, x - 1, low, 1, 3, INK, 1.0)
         }
@@ -387,10 +584,17 @@ fn Painter.beast(mut c: Painter, r: Run, b: Beast) {
     let own = breed.colour()
     if b.age < 0.0 { return }
     if b.gone > 0.95 && breed == Breed.Blinker {
-        // Where one that has vanished will come back: only its eyes, so far.
+        // Where a vanished monster will reappear: only its eyes so far.
         let u = 1.0 - std.f32.clamp(b.load / 0.8, 0.0, 1.0)
-        hoop(mut c.sheet, c.size, (b.to.x / GRAIN), (b.to.y / GRAIN), b.r / GRAIN * (1.9 - 0.9 * u), 0.7, own, 0.4 + 0.6 * u)
-        if u > 0.35 { for q in [-1i32, 1] { stare(mut c.sheet, c.size, pix(b.to.x) + q * 4, pix(b.to.y) - 2, 3, pix(r.me.x), pix(r.me.y), false) } }
+        hoop(
+            mut c.sheet, c.size, (b.to.x / GRAIN), (b.to.y / GRAIN), b.r / GRAIN * (1.9 - 0.9 * u), 0.7, own,
+            0.4 + 0.6 * u
+        )
+        if u > 0.35 {
+            for q in [-1i32, 1] {
+                stare(mut c.sheet, c.size, pix(b.to.x) + q * 4, pix(b.to.y) - 2, 3, pix(r.me.x), pix(r.me.y), false)
+            }
+        }
         c.light.pool(b.to.x / GRAIN, b.to.y / GRAIN, b.r / GRAIN * 1.6, own, 0.4 * u)
         return
     }
@@ -399,32 +603,94 @@ fn Painter.beast(mut c: Painter, r: Run, b: Beast) {
     let warn = b.act == Act.Warn
     let soon = if warn { std.f32.clamp(1.0 - b.load / 0.8, 0.2, 1.0) } else { 0.0 }
     let walks = std.f32.min((std.f32.abs(b.vx) + std.f32.abs(b.vy)) / 60.0, 1.0)
-    let hop = if breed == Breed.Ghost { std.f32.sin(b.age * 2.6) * 1.5 - 2.0 } else if breed == Breed.Splitter { -std.f32.abs(std.f32.sin(b.age * 2.5)) * 4.0 } else if rolling || warn { 0.0 } else { -std.f32.abs(std.f32.sin(b.age * 7.0)) * 1.4 * walks }
-    // They hop when one of them got you, and are startled when one of them bursts.
+    let hop = if breed == Breed.Ghost {
+        std.f32.sin(b.age * 2.6) * 1.5 - 2.0
+    } else if breed == Breed.Splitter {
+        -std.f32.abs(std.f32.sin(b.age * 2.5)) * 4.0
+    } else if rolling || warn {
+        0.0
+    } else {
+        -std.f32.abs(std.f32.sin(b.age * 7.0)) * 1.4 * walks
+    }
+    // Monsters hop after hitting the player and flinch when a neighbour dies.
     if r.glee > 0.0 && !warn && !rolling { hop = -std.f32.abs(std.f32.sin(r.clock * 11.0 + b.x)) * 4.5 }
     let scared = b.fright > 0.0 && !warn
-    let shiver = if warn { std.f32.sin(r.clock * 70.0) * 0.9 * soon } else if scared { std.f32.sin(r.clock * 60.0) * 1.1 } else { 0.0 }
+    let shiver = if warn {
+        std.f32.sin(r.clock * 70.0) * 0.9 * soon
+    } else if scared {
+        std.f32.sin(r.clock * 60.0) * 1.1
+    } else {
+        0.0
+    }
     let size = (b.r / GRAIN * std.f32.min(b.age * 5.0 + 0.4, 1.0) * (1.0 + 0.1 * soon) + 0.5).to_i32()
     let x = pix(b.x + shiver * GRAIN)
     let y = pix(b.y) + hop.to_i32()
     c.shadow(b.x, b.y + b.r * 0.95, b.r * 1.05)
     let m = Mood {
-        tx: pix(r.me.x), ty: pix(r.me.y) - 3, face: if b.act == Act.Dizzy { 2 } else if warn || rolling || (breed == Breed.Listener && b.act == Act.Go) || (breed is .Sniper | .Brute | .Switcher | .Getter | .Regex && b.act == Act.Go) { 1 } else { 0 }
-        clock: b.age, seen: 1.0 - b.gone, walk: if rolling { 2.0 } else { walks }, turn: if breed is .Spiker | .Copycat { std.f32.atan2(r.me.y - b.y, r.me.x - b.x) } else { b.face }
-        shield: if b.guard > 0 { b.shield.to_f32() / b.guard.to_f32() } else { 0.0 }, ways: std.num.min(b.traits.ways(), 10), left: if breed == Breed.Timer { std.f32.max(b.drip + 0.99, 0.0).to_u64() } else { b.count }, soon
+        tx: pix(r.me.x), ty: pix(r.me.y) - 3,
+        face: if b.act == Act.Dizzy {
+            2
+        } else if warn || rolling || (breed == Breed.Listener && b.act == Act.Go) || (
+            breed is .Sniper | .Brute | .Switcher | .Getter | .Regex && b.act == Act.Go
+        ) {
+            1
+        } else {
+            0
+        }
+        clock: b.age, seen: 1.0 - b.gone, walk: if rolling { 2.0 } else { walks },
+        turn: if breed is .Spiker | .Copycat { std.f32.atan2(r.me.y - b.y, r.me.x - b.x) } else { b.face }
+        shield: if b.guard > 0 { b.shield.to_f32() / b.guard.to_f32() } else { 0.0 },
+        ways: std.num.min(b.traits.ways(), 10),
+        left: if breed == Breed.Timer { std.f32.max(b.drip + 0.99, 0.0).to_u64() } else { b.count }, soon
     }
     toy(mut c.sheet, c.size, breed, x, y, size, if b.flash > 0.3 { blend(own, SNOW, 0.8) } else { own }, m)
-    if scared { let u = 0.5 - b.fright; for q in [-1i32, 1] { fill(mut c.sheet, c.size, x + q * (size + 1 + (u * 8.0).to_i32()), y - size - (u * 9.0).to_i32(), 2, 3, AQUA, 1.0) } }
-    // It comes apart.
-    if health < 0.62 { for q in [(-4i32, -6i32), (-3, -5), (-3, -4), (-4, -3)] { dot(mut c.sheet, c.size, x + q.0, y + q.1 - size / 3 + 2, INK) } }
-    if health < 0.34 { for q in [(5i32, -5i32), (4, -4), (5, -3), (4, -2), (3, -1)] { dot(mut c.sheet, c.size, x + q.0, y + q.1 + size / 3, INK) } }
-    // This is the one that is being talked about.
-    if r.about == b.id && r.saying > 0.0 { let v = y - size - 15 + (std.f32.sin(r.clock * 8.0) * 2.0).to_i32(); badge(mut c.sheet, c.size, x - 3, v, ["xxxxxxx", ".xxxxx.", "..xxx..", "...x..."], own) }
+    if scared {
+        let u = 0.5 - b.fright
+        for q in [-1i32, 1] {
+            fill(
+                mut c.sheet, c.size, x + q * (size + 1 + (u * 8.0).to_i32()), y - size - (u * 9.0).to_i32(), 2, 3, AQUA,
+                1.0
+            )
+        }
+    }
+    // Falling apart.
+    if health < 0.62 {
+        for q in [(-4i32, -6i32), (-3, -5), (-3, -4), (-4, -3)] {
+            dot(mut c.sheet, c.size, x + q.0, y + q.1 - size / 3 + 2, INK)
+        }
+    }
+    if health < 0.34 {
+        for q in [(5i32, -5i32), (4, -4), (5, -3), (4, -2), (3, -1)] {
+            dot(mut c.sheet, c.size, x + q.0, y + q.1 + size / 3, INK)
+        }
+    }
+    // The monster currently being introduced.
+    if r.about == b.id && r.saying > 0.0 {
+        let v = y - size - 15 + (std.f32.sin(r.clock * 8.0) * 2.0).to_i32()
+        badge(mut c.sheet, c.size, x - 3, v, ["xxxxxxx", ".xxxxx.", "..xxx..", "...x..."], own)
+    }
     if b.crown { badge(mut c.sheet, c.size, x - 3, y - size - 8, CROWN, SUN) }
-    if b.burning > 0.0 { for i in 0..4u64 { let u = std.f32.fract(r.clock * 1.9 + i.to_f32() * 0.37); let w = (4.0 * (1.0 - u)).to_i32(); fill(mut c.sheet, c.size, x + (std.f32.sin(i.to_f32() * 2.4 + r.clock * 3.0) * size.to_f32() * 0.7).to_i32(), y + size / 3 - (u * size.to_f32() * 1.7).to_i32(), w, w, if i % 2 == 0 { SUN } else { FLAME }, 1.0) }; c.light.pool(x.to_f32(), y.to_f32(), size.to_f32() * 1.6, EMBER, 0.3) }
+    if b.burning > 0.0 {
+        for i in 0..4u64 {
+            let u = std.f32.fract(r.clock * 1.9 + i.to_f32() * 0.37)
+            let w = (4.0 * (1.0 - u)).to_i32()
+            fill(
+                mut c.sheet, c.size, x + (std.f32.sin(i.to_f32() * 2.4 + r.clock * 3.0) * size.to_f32() * 0.7).to_i32(),
+                y + size / 3 - (u * size.to_f32() * 1.7).to_i32(), w, w, if i % 2 == 0 { SUN } else { FLAME }, 1.0
+            )
+        }
+        c.light.pool(x.to_f32(), y.to_f32(), size.to_f32() * 1.6, EMBER, 0.3)
+    }
     if b.frozen > 0.0 {
-        // In a block of ice.
-        for v in -size - 2..size + 3 { for u in -size - 2..size + 3 { let edge = u == -size - 2 || u == size + 2 || v == -size - 2 || v == size + 2; if edge || (u + v * 2 + 200) % 9 == 0 { dot(mut c.sheet, c.size, x + u, y + v, if edge { FOG } else { AQUA }) } } }
+        // Frozen in a block of ice.
+        for v in -size - 2..size + 3 {
+            for u in -size - 2..size + 3 {
+                let edge = u == -size - 2 || u == size + 2 || v == -size - 2 || v == size + 2
+                if edge || (u + v * 2 + 200) % 9 == 0 {
+                    dot(mut c.sheet, c.size, x + u, y + v, if edge { FOG } else { AQUA })
+                }
+            }
+        }
     }
     if b.cold > 0.0 { hoop(mut c.sheet, c.size, x.to_f32(), y.to_f32(), size.to_f32() + 2.0, 0.6, BONE, 0.8) }
     if r.blamed { inked(mut c.sheet, c.size, x + size - 2, y - size - 4, '?', ROSE, 1) }
@@ -433,7 +699,7 @@ fn Painter.beast(mut c: Painter, r: Run, b: Beast) {
 // Bosses
 // ------
 
-/// A part of the giant as rods, somewhat fatter than it is.
+/// One giant part drawn as capsules, `more` pixels fatter than its slots.
 priv fn bones(mut out: [u32], size: Size, body: Body, part: u64, more: f32, c: u32) {
     let j = body.joints[part]
     let p = pivot(part)
@@ -452,29 +718,42 @@ priv fn bones(mut out: [u32], size: Size, body: Body, part: u64, more: f32, c: u
     }
 }
 
-/// The pixel of a place on the head of the giant.
-priv fn on_head(j: Joint, k: f32, u: f32, v: f32) -> (i32, i32) { (pix(j.x + (u * j.cos - v * j.sin) * k), pix(j.y + (u * j.sin + v * j.cos) * k)) }
+/// The pixel at a point on the giant's head.
+priv fn on_head(j: Joint, k: f32, u: f32, v: f32) -> (i32, i32) {
+    (pix(j.x + (u * j.cos - v * j.sin) * k), pix(j.y + (u * j.sin + v * j.cos) * k))
+}
 
-/// The giant: stacked up out of its lines, with holes where some are gone.
+/// The giant: built from its lines, with holes where lines have been shot off.
 fn Painter.giant(mut c: Painter, r: Run, b: Boss) {
     let k = b.body.size
     let low = 1.0 / (1.0 + b.z * 0.006)
     c.shadow(b.x, b.y, 120.0 * k * low)
-    if b.z > 20.0 { hoop(mut c.sheet, c.size, b.x / GRAIN, b.y / GRAIN, 20.0, 1.0, ROSE, 0.5 + 0.4 * std.f32.sin(r.clock * 24.0)) }
+    if b.z > 20.0 {
+        hoop(mut c.sheet, c.size, b.x / GRAIN, b.y / GRAIN, 20.0, 1.0, ROSE, 0.5 + 0.4 * std.f32.sin(r.clock * 24.0))
+    }
     let n = b.body.slots.len()
     let rage = b.rage()
     let own = blend(FLAME, ROSE, rage)
     let there = 1.0 - b.gone
     if there < 0.1 { return }
     for part in ORDER {
-        if there > 0.9 { bones(mut c.sheet, c.size, b.body, part, 1.4, INK); bones(mut c.sheet, c.size, b.body, part, -1.0, CLARET) }
+        if there > 0.9 {
+            bones(mut c.sheet, c.size, b.body, part, 1.4, INK)
+            bones(mut c.sheet, c.size, b.body, part, -1.0, CLARET)
+        }
         for i in 0..n {
             let q = b.body.slots[i]
             if q.part != part || (there <= 0.9 && !mesh(i.to_i32(), (i / 7).to_i32(), there)) { continue }
             let .Some(ink) = b.skin(i) else { continue }
             let deep = std.num.min(ink / n, 3)
             let base = if b.flash > 0.35 { blend(own, SNOW, 0.6) } else { blend(own, WINE, deep.to_f32() * 0.28) }
-            let tone = if q.light > 0.74 { blend(base, SNOW, 0.3) } else if q.light > 0.38 { base } else { blend(base, CLARET, 0.5) }
+            let tone = if q.light > 0.74 {
+                blend(base, SNOW, 0.3)
+            } else if q.light > 0.38 {
+                base
+            } else {
+                blend(base, CLARET, 0.5)
+            }
             fill(mut c.sheet, c.size, pix(b.body.sx[i]) - 1, pix(b.body.sy[i]) - 1, 3, 4, tone, 1.0)
         }
         if part != HEAD || there < 0.5 { continue }
@@ -483,14 +762,25 @@ fn Painter.giant(mut c: Painter, r: Run, b: Boss) {
         for m in [-1.0f32, 1.0] {
             let (x, y) = on_head(j, k, 18.0 * m, -46.0)
             stare(mut c.sheet, c.size, x, y, e, pix(r.me.x), pix(r.me.y), blinks(r.clock, 0.0))
-            if rage > 0.5 { for i in -e..e + 1 { fill(mut c.sheet, c.size, x + i, y - e - 1 + (if m < 0.0 { i } else { -i }) / 2 + e / 2, 1, 2, INK, 1.0) } }
+            if rage > 0.5 {
+                for i in -e..e + 1 {
+                    fill(
+                        mut c.sheet, c.size, x + i, y - e - 1 + (if m < 0.0 { i } else { -i }) / 2 + e / 2, 1, 2, INK,
+                        1.0
+                    )
+                }
+            }
         }
         let (mx, my) = on_head(j, k, 0.0, -16.0)
-        if b.deed == Deed.Walk { smirk(mut c.sheet, c.size, mx, my - 1, e + 1) } else { grin(mut c.sheet, c.size, mx, my - 1, e + 2, 4) }
+        if b.deed == Deed.Walk {
+            smirk(mut c.sheet, c.size, mx, my - 1, e + 1)
+        } else {
+            grin(mut c.sheet, c.size, mx, my - 1, e + 2, 4)
+        }
     }
 }
 
-/// The loop, from its tail to its head. Every other part has an eye, and they don't blink together.
+/// The worm, tail to head. Every other segment has an eye, and they blink at different times.
 fn Painter.worm(mut c: Painter, r: Run, b: Boss) {
     let n = b.links()
     let rage = b.rage()
@@ -503,21 +793,32 @@ fn Painter.worm(mut c: Painter, r: Run, b: Boss) {
         if i > 0 && back < dead { continue }
         let p = b.link(i)
         let w = pix(thick(i)) + if i == 0 { 2 } else { 0 }
-        let own = if b.flash > 0.35 { SNOW } else { blend(if i % 2 == 0 { PINK } else { ORCHID }, if i % 2 == 0 { FLAME } else { RUST }, if rage > 0.5 { 0.7 } else { 0.0 }) }
+        let own = if b.flash > 0.35 {
+            SNOW
+        } else {
+            blend(
+                if i % 2 == 0 { PINK } else { ORCHID }, if i % 2 == 0 { FLAME } else { RUST },
+                if rage > 0.5 { 0.7 } else { 0.0 }
+            )
+        }
         let x = pix(p.x)
         let y = pix(p.y)
         bead(mut c.sheet, c.size, x, y, w, w, own, 1.0)
         if i > 0 {
-            if i % 3 == 2 && w > 4 { stare(mut c.sheet, c.size, x, y - 1, w / 2, tx, ty, blinks(r.clock, i.to_f32() * 0.37)) }
+            if i % 3 == 2 && w > 4 {
+                stare(mut c.sheet, c.size, x, y - 1, w / 2, tx, ty, blinks(r.clock, i.to_f32() * 0.37))
+            }
             continue
         }
-        for m in [-1i32, 1] { stare(mut c.sheet, c.size, x + m * (w * 4 / 10), y - w / 4, w * 4 / 10 - 1, tx, ty, blinks(r.clock, 0.0)) }
+        for m in [-1i32, 1] {
+            stare(mut c.sheet, c.size, x + m * (w * 4 / 10), y - w / 4, w * 4 / 10 - 1, tx, ty, blinks(r.clock, 0.0))
+        }
         let open = b.deed is .Spit | .Rush | .Coil | .Call
         grin(mut c.sheet, c.size, x, y + w * 4 / 10, w * 55 / 100, if open { 6 } else { 4 })
     }
 }
 
-/// The watcher: a great eye, plates that go round it, and its beams.
+/// The eye boss: a large eye, plates orbiting it, and its beams.
 fn Painter.watcher(mut c: Painter, r: Run, b: Boss) {
     let rage = b.rage()
     let own = blend(LILAC, ROSE, if rage > 0.5 { 0.75 } else { 0.0 })
@@ -540,17 +841,39 @@ fn Painter.watcher(mut c: Painter, r: Run, b: Boss) {
                 let px = b.x + o * far
                 let py = b.y + s * far
                 if std.f32.abs(px - MID_X) > hw || std.f32.abs(py - MID_Y) > hh { break }
-                if hot { fill(mut c.sheet, c.size, pix(px) - 2, pix(py) - 2, 5, 5, own, 1.0); if q % 6 == 0 { c.light.pool(px / GRAIN, py / GRAIN, 9.0, own, 0.3) } } else if q % 3 == 0 { fill(mut c.sheet, c.size, pix(px), pix(py), 2, 2, ROSE, 1.0) }
+                if hot {
+                    fill(mut c.sheet, c.size, pix(px) - 2, pix(py) - 2, 5, 5, own, 1.0)
+                    if q % 6 == 0 { c.light.pool(px / GRAIN, py / GRAIN, 9.0, own, 0.3) }
+                } else if q % 3 == 0 {
+                    fill(mut c.sheet, c.size, pix(px), pix(py), 2, 2, ROSE, 1.0)
+                }
             }
-            if hot { for q in 8..170u64 { let far = q.to_f32() * 4.0; let px = b.x + o * far; let py = b.y + s * far; if std.f32.abs(px - MID_X) > hw || std.f32.abs(py - MID_Y) > hh { break }; fill(mut c.sheet, c.size, pix(px) - 1, pix(py) - 1, 3, 3, SNOW, 1.0) } }
+            if hot {
+                for q in 8..170u64 {
+                    let far = q.to_f32() * 4.0
+                    let px = b.x + o * far
+                    let py = b.y + s * far
+                    if std.f32.abs(px - MID_X) > hw || std.f32.abs(py - MID_Y) > hh { break }
+                    fill(mut c.sheet, c.size, pix(px) - 1, pix(py) - 1, 3, 3, SNOW, 1.0)
+                }
+            }
         }
     }
     let there = 1.0 - b.gone
     let size = (16.0 * (0.6 + 0.4 * there)).to_i32()
     bead(mut c.sheet, c.size, bx, y, size, size, if b.flash > 0.35 { SNOW } else { CREAM }, there)
     if there > 0.6 {
-        // Lines of code instead of veins.
-        for v in 0..5i32 { for u in 0..9i32 { let it = b.script.inks[((v * 9 + u) * 7).to_u64() % b.script.inks.len()]; if it.ch != ' ' && b.alive[it.line.to_u64()] { let px = u * 3 - 12; let py = v * 5 - 10; if px * px + py * py < 190 { fill(mut c.sheet, c.size, bx + px, y + py, 2, 1, ROSE, 1.0) } } } }
+        // Lines of code as veins.
+        for v in 0..5i32 {
+            for u in 0..9i32 {
+                let it = b.script.inks[((v * 9 + u) * 7).to_u64() % b.script.inks.len()]
+                if it.ch != ' ' && b.alive[it.line.to_u64()] {
+                    let px = u * 3 - 12
+                    let py = v * 5 - 10
+                    if px * px + py * py < 190 { fill(mut c.sheet, c.size, bx + px, y + py, 2, 1, ROSE, 1.0) }
+                }
+            }
+        }
         let dx = r.me.x - b.x
         let dy = r.me.y - b.y
         let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
@@ -560,9 +883,17 @@ fn Painter.watcher(mut c: Painter, r: Run, b: Boss) {
         let pupil: f32 = if b.deed == Deed.Beams { 2.0 } else { 4.0 }
         oval(mut c.sheet, c.size, px.to_f32(), py.to_f32(), pupil, pupil, INK, 1.0)
         fill(mut c.sheet, c.size, px - 4, py - 5, 3, 3, SNOW, 1.0)
-        // A lid that comes down when it is angry, and when it blinks.
+        // The eyelid lowers when angry and when blinking.
         let lid = if blinks(r.clock, 0.0) { 34 } else { (3.0 + rage * 8.0).to_i32() }
-        for i in 0..lid { let v = i - 16; if v > 16 { break }; let w = std.f32.sqrt(std.f32.max(270.0 - (v * v).to_f32(), 0.0)).to_i32(); fill(mut c.sheet, c.size, bx - w, y + v, w * 2 + 1, 1, if i + 1 == lid { INK } else { blend(own, SOOT, 0.4) }, 1.0) }
+        for i in 0..lid {
+            let v = i - 16
+            if v > 16 { break }
+            let w = std.f32.sqrt(std.f32.max(270.0 - (v * v).to_f32(), 0.0)).to_i32()
+            fill(
+                mut c.sheet, c.size, bx - w, y + v, w * 2 + 1, 1,
+                if i + 1 == lid { INK } else { blend(own, SOOT, 0.4) }, 1.0
+            )
+        }
     }
     c.light.pool(bx.to_f32(), y.to_f32(), 34.0, own, 0.25)
     for pass in 0..2u64 { for i in 0..PLATES {
@@ -573,7 +904,14 @@ fn Painter.watcher(mut c: Painter, r: Run, b: Boss) {
             let (s, o) = std.f32.sin_cos(a + (q - 3).to_f32() / 3.0 * 0.28)
             let px = pix(b.x + o * b.reach)
             let py = y + pix(s * b.reach)
-            if pass == 0 { fill(mut c.sheet, c.size, px - 3, py - 3, 7, 7, INK, 1.0) } else { fill(mut c.sheet, c.size, px - 2, py - 2, 5, 5, if worn > 0.7 { BONE } else if worn > 0.35 { CLAY } else { WINE }, 1.0) }
+            if pass == 0 {
+                fill(mut c.sheet, c.size, px - 3, py - 3, 7, 7, INK, 1.0)
+            } else {
+                fill(
+                    mut c.sheet, c.size, px - 2, py - 2, 5, 5,
+                    if worn > 0.7 { BONE } else if worn > 0.35 { CLAY } else { WINE }, 1.0
+                )
+            }
         }
     } }
 }

@@ -1,4 +1,4 @@
-// What is written down twice, once for the page and once for the game, has to be the same. So does what the one calls and the other has.
+// Values that the web code and the Blood code each define must match, and the page may only call what the wasm exports.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -6,36 +6,48 @@ import { stripTypeScriptTypes } from 'node:module'
 import { built } from './fake_browser.ts'
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
-const page = read('page.ts'), projects = read('projects.ts'), pack = read('../pack/pack.blood')
-/** All that `pattern` finds, as an object: its first group is the name, its second one the value. */
-const all = (text: string, pattern: RegExp): Record<string, string> => Object.fromEntries([...text.matchAll(pattern)].map(m => [m[1], m[2]]))
+const page = read('page.ts')
+const projects = read('projects.ts')
+const pack = read('../pack/pack.blood')
 
-test('keys, sounds and requests have the same numbers', () => {
-  const theirs = all(read('../game/input.blood') + read('../game/app.blood'), /^pub const ([A-Z_]+): u32 = (\d+)$/gm)
-  const ours = all(page.slice(page.indexOf('// These are the numbers of'), page.indexOf('// Until here.')), /([A-Z_]+) = (\d+)/g)
-  assert.ok(Object.keys(ours).length > 40)
-  for (const [name, n] of Object.entries(ours)) assert.equal(n, theirs[name], name)
-  // The page has to know every key and every request. It may not care about a sound.
-  for (const name of Object.keys(theirs)) if (/^(ASK|SHOOT)_/.test(name)) assert.ok(name in ours, `page.ts does not know ${name}`)
+/** Every match of `pattern` as an object, keyed by the first group with the second group as value. */
+const matches = (text: string, pattern: RegExp): Record<string, string> =>
+  Object.fromEntries([...text.matchAll(pattern)].map(m => [m[1], m[2]]))
+
+test('key, sound and request flags match the game', () => {
+  const game = matches(read('../game/input.blood') + read('../game/app.blood'), /^pub const ([A-Z_]+): u32 = (\d+)$/gm)
+  const shared = page.slice(page.indexOf('// Bit flags shared with'), page.indexOf('// End of shared values.'))
+  const web = matches(shared, /([A-Z_]+) = (\d+)/g)
+  assert.ok(Object.keys(web).length > 40)
+  for (const [name, value] of Object.entries(web)) assert.equal(value, game[name], name)
+  // The page must handle every request and every shot direction. It may ignore some sounds.
+  for (const name of Object.keys(game))
+    if (/^(ASK|SHOOT)_/.test(name)) assert.ok(name in web, `page.ts is missing ${name}`)
 })
 
-test('the same files count as code, in the page and in ./codebasement', () => {
-  const lists: Record<string, string[]> = new Function(stripTypeScriptTypes(projects) + '\nreturn { CODE, SKIP, MADE }')()
-  for (const [name, ours] of Object.entries(lists)) {
-    const [, theirs] = pack.match(new RegExp(`^const ${name}: \\[str; \\d+\\] = \\[([^\\]]*)\\]`, 'm'))!
-    assert.deepEqual([...theirs.matchAll(/"([^"]*)"/g)].map(m => m[1]).sort(), [...ours].sort(), name)
+test('the page and the packer read the same files', () => {
+  const lists: Record<string, string[]> = new Function(
+    stripTypeScriptTypes(projects) + '\nreturn { CODE_EXTENSIONS, SKIPPED_FOLDERS, GENERATED_MARKERS }',
+  )()
+  for (const [name, web] of Object.entries(lists)) {
+    const [, blood] = pack.match(new RegExp(`^const ${name}: \\[str; \\d+\\] = \\[([^\\]]*)\\]`, 'm'))!
+    assert.deepEqual([...blood.matchAll(/"([^"]*)"/g)].map(m => m[1]).sort(), [...web].sort(), name)
   }
-  const numbers = all(pack, /^const ([A-Z_]+): u64 = (\d+)$/gm), mine = all(projects, /([A-Z_]+) = (\d+)/g)
-  for (const name of ['LARGEST', 'MOST', 'LONG_LINE']) assert.equal(mine[name], numbers[name], name)
+  const bloodLimits = matches(pack, /^const ([A-Z_]+): u64 = (\d+)$/gm)
+  const webLimits = matches(projects, /([A-Z_]+) = (\d+)/g)
+  for (const name of ['MAX_FILE_BYTES', 'MAX_PROJECT_BYTES', 'MAX_AVERAGE_LINE'])
+    assert.equal(webLimits[name], bloodLimits[name], name)
 })
 
-test('the page calls nothing that the game does not have', { skip: !built && 'not built yet: run ./build.sh' }, async () => {
-  const game = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url)))).exports as unknown as Game
+test('the page only calls functions the wasm exports', { skip: !built && 'not built yet: run ./build.sh' }, () => {
+  const exports = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url))))
+    .exports as unknown as Game
   const called = new Set([...page.matchAll(/\bb(?:lood)?\.(app_\w+)/g)].map(m => m[1]))
-  for (const f of called) assert.equal(typeof game[f as keyof Game], 'function', f)
-  // And what is in web.blood is there for the page.
-  for (const [, f] of read('../game/web.blood').matchAll(/@export\("(\w+)"\)/g)) assert.ok(called.has(f), `nothing calls ${f}`)
+  for (const name of called) assert.equal(typeof exports[name as keyof Game], 'function', name)
+  // Every export in web.blood is used by the page.
+  for (const [, name] of read('../game/web.blood').matchAll(/@export\("(\w+)"\)/g))
+    assert.ok(called.has(name), `nothing calls ${name}`)
   const sounds = Number(page.match(/SOUNDS = (\d+)/)![1])
-  assert.ok(game.app_sound(sounds - 1, 0, 0) > 0)
-  assert.equal(game.app_sound(sounds, 0, 0), 0)
+  assert.ok(exports.app_sound(sounds - 1, 0, 0) > 0)
+  assert.equal(exports.app_sound(sounds, 0, 0), 0)
 })

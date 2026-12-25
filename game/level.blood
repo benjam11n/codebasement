@@ -1,4 +1,4 @@
-/// How hard it is, and who you are.
+/// Difficulty levels and heroes.
 namespace codebasement
 
 @derive(Copy, Eq)
@@ -8,30 +8,47 @@ pub const LEVELS: [Level; 3] = [Level.Junior, Level.Senior, Level.Principal]
 
 pub fn Level.name(l: Level) -> str { match l { .Junior => "easy", .Senior => "normal", .Principal => "hard" } }
 pub fn Level.danger(l: Level) -> f32 { match l { .Junior => 0.8, .Senior => 1.0, .Principal => 1.25 } }
-/// How much longer monsters last.
+/// Monster health multiplier.
 pub fn Level.tough(l: Level) -> f32 { match l { .Junior => 0.85, .Senior => 1.0, .Principal => 1.15 } }
-/// How fast their shots are.
+/// Monster shot speed multiplier.
 pub fn Level.haste(l: Level) -> f32 { match l { .Junior => 0.82, .Senior => 1.0, .Principal => 1.12 } }
 pub fn Level.hearts(l: Level) -> u32 { match l { .Junior => 2, _ => 0 } }
 
-/// Who goes down there.
+/// A playable character.
 @derive(Copy)
-pub struct Hero { pub ch: u8, pub hearts: u32, pub damage: f32, pub wait: f32, pub speed: f32, pub rest: f32, pub tool: Tool, pub boxes: u64, pub spikes: bool }
+pub struct Hero {
+    pub ch: u8, pub hearts: u32, pub damage: f32, pub wait: f32, pub speed: f32, pub rest: f32, pub tool: Tool,
+    pub boxes: u64, pub spikes: bool
+}
 
 pub const HEROES: [Hero; 4] = [
-    Hero { ch: '@', hearts: 5, damage: 3.5, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Stash, boxes: 0, spikes: false }
-    Hero { ch: '$', hearts: 4, damage: 5.6, wait: 0.40, speed: 224.0, rest: 0.85, tool: Tool.Remove, boxes: 0, spikes: false }
-    Hero { ch: '&', hearts: 4, damage: 3.2, wait: 0.29, speed: 270.0, rest: 0.45, tool: Tool.Fork, boxes: 0, spikes: true }
-    Hero { ch: '#', hearts: 3, damage: 3.2, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Force, boxes: 2, spikes: false }
+    Hero {
+        ch: '@', hearts: 5, damage: 3.5, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Stash, boxes: 0, spikes: false
+    }
+    Hero {
+        ch: '$', hearts: 4, damage: 5.6, wait: 0.40, speed: 224.0, rest: 0.85, tool: Tool.Remove, boxes: 0,
+        spikes: false
+    }
+    Hero {
+        ch: '&', hearts: 4, damage: 3.2, wait: 0.29, speed: 270.0, rest: 0.45, tool: Tool.Fork, boxes: 0, spikes: true
+    }
+    Hero {
+        ch: '#', hearts: 3, damage: 3.2, wait: 0.30, speed: 236.0, rest: 0.75, tool: Tool.Force, boxes: 2, spikes: false
+    }
 ]
 
-pub fn Hero.name(h: Hero) -> str { match h.ch { '$' => "the shell", '&' => "the pointer", '#' => "root", _ => "the developer" } }
+pub fn Hero.name(h: Hero) -> str {
+    match h.ch { '$' => "the shell", '&' => "the pointer", '#' => "root", _ => "the developer" }
+}
 pub fn Hero.says(h: Hero) -> str {
     match h.ch {
-        '$' => "slow, heavy shots", '&' => "fast; a dash hurts what it goes through", '#' => "few hearts, but two packages to start with", _ => "a bit of everything"
+        '$' => "slow, heavy shots", '&' => "fast; a dash hurts what it goes through",
+        '#' => "few hearts, but two packages to start with", _ => "a bit of everything"
     }
 }
-/// What you have to do to play as somebody.
+/// How to unlock a hero.
 pub fn Hero.price(h: Hero) -> str {
-    match h.ch { '$' => "kill 60 functions", '&' => "beat a boss without being hit", '#' => "get to the bottom once", _ => "" }
+    match h.ch {
+        '$' => "kill 60 functions", '&' => "beat a boss without being hit", '#' => "get to the bottom once", _ => ""
+    }
 }

@@ -1,8 +1,8 @@
-/// The music. Every floor has a tune of its own, in three layers that fit on top of each other: one that
-/// always plays, one for fights, one for bosses. They are written down as letters, one for each sixteenth.
+/// Music. Each floor has its own song in three layers: one that always plays, one for fights and one for
+/// bosses. Notes are written as characters, one per sixteenth.
 namespace codebasement
 
-/// Scale steps from the root, in half tones.
+/// Scale degrees in semitones from the root.
 const DARK: [i32; 7] = [0, 2, 3, 5, 7, 8, 10]
 const COLD: [i32; 7] = [0, 2, 3, 5, 7, 9, 10]
 const BOTTOM: [i32; 7] = [0, 1, 3, 5, 7, 8, 10]
@@ -10,71 +10,95 @@ const BOTTOM: [i32; 7] = [0, 1, 3, 5, 7, 8, 10]
 const BARS: u64 = 16
 
 struct Song {
-    /// Samples in a sixteenth.
+    /// Samples per sixteenth note.
     step: u64
-    /// The key, as a number on a piano where 69 is 440.
+    /// The key, as a MIDI note number (69 is A 440 Hz).
     root: i32
     scale: [i32; 7]
-    /// The step each bar's chord stands on.
+    /// The scale degree of each bar's chord.
     chords: str
-    /// Chord notes: 0 is its lowest, 3 the same one higher up.
+    /// Chord tones: 0 is the lowest, 3 the same note an octave up.
     arp: [str; 2]
     bass: [str; 2]
     kick: str
     snare: str
     hat: str
-    /// Notes of the scale; a dash holds one.
+    /// Scale degrees; a dash holds the previous note.
     lead: [str; 8]
 }
 
 priv fn song(k: u32) -> Song {
     match k {
-        // The title: nobody is in a hurry.
+        // Title: slow.
         0 => Song {
             step: 5000, root: 57, scale: DARK, chords: "0055223300552244"
-            arp: ["0.2.3.4.5.4.3.2.", "0.2.4.5.7.5.4.2."], bass: ["0.......0.....0.", "0.......3.....2."], kick: "x.......x.......", snare: "................", hat: "....x.......x..."
-            lead: ["................", "................", "................", "................", "................", "................", "................", "................"]
+            arp: ["0.2.3.4.5.4.3.2.", "0.2.4.5.7.5.4.2."], bass: ["0.......0.....0.", "0.......3.....2."],
+            kick: "x.......x.......", snare: "................", hat: "....x.......x..."
+            lead: [
+                "................", "................", "................", "................", "................",
+                "................", "................", "................"
+            ]
         }
-        // High up: cool, and it swings a little.
+        // Upper floors: cool, with a slight swing.
         1 => Song {
             step: 4400, root: 50, scale: COLD, chords: "0033006600332244"
-            arp: ["0..3..5.4..3..2.", "0..3..6.5..4..3."], bass: ["0..0..3.0..0..2.", "0..0..3.5.3.2.0."], kick: "x..x..x...x.....", snare: "....x.......x..x", hat: "x.xxx.xxx.xxx.xx"
-            lead: ["7---..9.a---9.7.", "6---..7.4-------", "7---..9.a---c.a.", "a-------9-7-5-3-", "9-9-..a.b---c.b.", "9---7.6.9-------", "d---c.b.8---a.b.", "d-c-b-a-8---6---"]
+            arp: ["0..3..5.4..3..2.", "0..3..6.5..4..3."], bass: ["0..0..3.0..0..2.", "0..0..3.5.3.2.0."],
+            kick: "x..x..x...x.....", snare: "....x.......x..x", hat: "x.xxx.xxx.xxx.xx"
+            lead: [
+                "7---..9.a---9.7.", "6---..7.4-------", "7---..9.a---c.a.", "a-------9-7-5-3-", "9-9-..a.b---c.b.",
+                "9---7.6.9-------", "d---c.b.8---a.b.", "d-c-b-a-8---6---"
+            ]
         }
-        // Halfway: something is wrong with the scale.
+        // Middle floors: an unsettling scale.
         2 => Song {
             step: 4140, root: 52, scale: BOTTOM, chords: "0011006600115544"
-            arp: ["0.34..3.0.43..5.", "0.35..4.0.53..6."], bass: ["0.00..0.0.0..3.0", "0.00..0.0.3.2.1."], kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "..x...x...x...xx"
-            lead: ["7-8-7-..4-------", "7-8-9-..b---a-9-", "8-9-a-..c-------", "c-a-8-..a-8-5---", "7.7.8.7.9---7---", "9.9.a.9.7-------", "8.8.7.8.6---8---", "d---c---b---8-6-"]
+            arp: ["0.34..3.0.43..5.", "0.35..4.0.53..6."], bass: ["0.00..0.0.0..3.0", "0.00..0.0.3.2.1."],
+            kick: "x...x...x...x.x.", snare: "....x.......x...", hat: "..x...x...x...xx"
+            lead: [
+                "7-8-7-..4-------", "7-8-9-..b---a-9-", "8-9-a-..c-------", "c-a-8-..a-8-5---", "7.7.8.7.9---7---",
+                "9.9.a.9.7-------", "8.8.7.8.6---8---", "d---c---b---8-6-"
+            ]
         }
-        // The bottom.
+        // Bottom floor.
         _ => Song {
             step: 3750, root: 48, scale: DARK, chords: "0055334400553344"
-            arp: ["0343034305430343", "0353035306530353"], bass: ["0.0.0.300.0.0.23", "0.0.0.300.3.2.1."], kick: "x...x...x...x..x", snare: "....x.......x...", hat: "xxx.xxx.xxx.xxxx"
-            lead: ["7---4---7-8-9---", "b---9---7-------", "7---5---7-9-c---", "c-b-a-9-7-------", "a---7---a-b-c---", "c---a---7-a-----", "b---8---6-8-b---", "d-c-b-a-9-8-6-4-"]
+            arp: ["0343034305430343", "0353035306530353"], bass: ["0.0.0.300.0.0.23", "0.0.0.300.3.2.1."],
+            kick: "x...x...x...x..x", snare: "....x.......x...", hat: "xxx.xxx.xxx.xxxx"
+            lead: [
+                "7---4---7-8-9---", "b---9---7-------", "7---5---7-9-c---", "c-b-a-9-7-------", "a---7---a-b-c---",
+                "c---a---7-a-----", "b---8---6-8-b---", "d-c-b-a-9-8-6-4-"
+            ]
         }
     }
 }
 
-/// How many samples one round of a song has.
-pub fn round_of(k: u32) -> u64 { song(k).step * 16 * BARS }
+/// The number of samples in one loop of a song.
+pub fn song_length(k: u32) -> u64 { song(k).step * 16 * BARS }
 
-/// Hertz of a note of the scale.
+/// The frequency of a scale degree.
 priv fn Song.note(s: Song, degree: i32, octave: i32) -> f32 {
     let half = s.root + octave * 12 + (degree / 7) * 12 + s.scale[(degree % 7).to_u64()]
     440.0 * std.f32.exp((half - 69).to_f32() * 0.057762265)
 }
 
-/// Which step a letter stands for.
-priv fn step_of(c: u8) -> Option<i32> { if c >= '0' && c <= '9' { .Some((c - '0').to_i32()) } else if c >= 'a' && c <= 'g' { .Some((c - 'a').to_i32() + 10) } else { .None } }
+/// The scale degree a character stands for.
+priv fn step_of(c: u8) -> Option<i32> {
+    if c >= '0' && c <= '9' {
+        .Some((c - '0').to_i32())
+    } else if c >= 'a' && c <= 'g' {
+        .Some((c - 'a').to_i32() + 10)
+    } else {
+        .None
+    }
+}
 
-/// Note `k` of the chord on `root`.
+/// Chord tone `k` of the chord on `root`.
 priv fn chord(root: i32, k: i32) -> i32 { root + [0i32, 2, 4][(k % 3).to_u64()] + (k / 3) * 7 }
 
 @derive(Copy, Eq)
 priv enum Voice { Pad, Pluck, Bass, Lead, Kick, Snare, Hat, Tom }
 
-/// Adds one note. What sticks out at the end goes on at the start, so that the round has no seam.
+/// Adds one note. Anything past the end wraps to the start, so the loop is seamless.
 priv fn play(mut out: [f32], at: u64, v: Voice, f: f32, long: f32, loud: f32, seed: u64) {
     let n = (long * RATE.to_f32()).to_u64()
     let total = out.len()
@@ -89,7 +113,12 @@ priv fn play(mut out: [f32], at: u64, v: Voice, f: f32, long: f32, loud: f32, se
         let t = i.to_f32() * step
         let u = t / long
         let noise: f32 = 0.0
-        if v is .Snare | .Hat { hiss = hiss ^ (hiss << 13 & 0xffffffff); hiss = hiss ^ (hiss >> 17); hiss = hiss ^ (hiss << 5 & 0xffffffff); noise = (hiss & 0xffff).to_f32() / 32768.0 - 1.0 }
+        if v is .Snare | .Hat {
+            hiss = hiss ^ (hiss << 13 & 0xffffffff)
+            hiss = hiss ^ (hiss >> 17)
+            hiss = hiss ^ (hiss << 5 & 0xffffffff)
+            noise = (hiss & 0xffff).to_f32() / 32768.0 - 1.0
+        }
         let x: f32 = match v {
             .Pad => {
                 p += f * step
@@ -100,7 +129,9 @@ priv fn play(mut out: [f32], at: u64, v: Voice, f: f32, long: f32, loud: f32, se
             }
             .Pluck => {
                 p += f * step
-                (wave(p) + 0.45 * wave(p * 2.0) * fade(t, 14.0) + 0.2 * wave(p * 4.0) * fade(t, 40.0)) * fade(t, 6.5) * std.f32.min(t * 400.0, 1.0) * std.f32.min((1.0 - u) * 8.0, 1.0)
+                (
+                    wave(p) + 0.45 * wave(p * 2.0) * fade(t, 14.0) + 0.2 * wave(p * 4.0) * fade(t, 40.0)
+                ) * fade(t, 6.5) * std.f32.min(t * 400.0, 1.0) * std.f32.min((1.0 - u) * 8.0, 1.0)
             }
             .Bass => {
                 p += f * step
@@ -138,7 +169,7 @@ priv fn play(mut out: [f32], at: u64, v: Voice, f: f32, long: f32, loud: f32, se
     }
 }
 
-/// Writes one bar of one layer into the whole round `out`. All bars of all layers make the song.
+/// Mixes one bar of one layer into the loop `out`. All bars of all layers make up the song.
 pub fn compose(k: u32, layer: u32, bar: u64, mut out: [f32]) {
     let s = song(k)
     if out.len() != s.step * 16 * BARS || bar >= BARS { return }
@@ -147,14 +178,16 @@ pub fn compose(k: u32, layer: u32, bar: u64, mut out: [f32]) {
     let root = (s.chords.byte(bar) - '0').to_i32()
     let last = bar % 8 == 7
     if layer == 0 {
-        // A chord, kept close to the middle, for as long as it lasts.
+        // A chord in the middle register, held for its duration.
         if bar == 0 || s.chords.byte(bar) != s.chords.byte(bar - 1) || bar % 4 == 0 {
             let m: u64 = 1
             while bar + m < BARS && (bar + m) % 4 != 0 && s.chords.byte(bar + m) == s.chords.byte(bar) { m += 1 }
-            for q in [0i32, 2, 4] { play(mut out, from, .Pad, s.note((root + q) % 7, 1), beat * 16.0 * m.to_f32() + 0.5, 0.17, 0) }
+            for q in [0i32, 2, 4] {
+                play(mut out, from, .Pad, s.note((root + q) % 7, 1), beat * 16.0 * m.to_f32() + 0.5, 0.17, 0)
+            }
             play(mut out, from, .Pad, s.note(root % 7, 0), beat * 16.0 * m.to_f32() + 0.4, 0.13, 0)
         }
-        // The arpeggio rests now and then.
+        // The arpeggio skips some steps.
         for i in 0..16u64 {
             if step_of(s.arp[bar % 2].byte(i)) is .Some(q) {
                 if bar % 8 == 3 && i >= 8 { continue }
@@ -162,26 +195,38 @@ pub fn compose(k: u32, layer: u32, bar: u64, mut out: [f32]) {
                 let at = from + i * s.step
                 let l: f32 = if i % 4 == 0 { 0.105 } else { 0.080 }
                 play(mut out, at, .Pluck, f, 0.8, l, 0)
-                // Twice more, from the walls.
+                // Two echoes.
                 play(mut out, at + s.step * 3, .Pluck, f, 0.6, l * 0.38, 0)
                 play(mut out, at + s.step * 6, .Pluck, f, 0.5, l * 0.16, 0)
             }
         }
-        if k == 0 { for i in 0..16u64 { if step_of(s.bass[bar % 2].byte(i)) is .Some(q) { play(mut out, from + i * s.step, .Bass, s.note(chord(root % 7, q), -1), beat * 5.0, 0.12, 0) } } }
+        if k == 0 {
+            for i in 0..16u64 {
+                if step_of(s.bass[bar % 2].byte(i)) is .Some(q) {
+                    play(mut out, from + i * s.step, .Bass, s.note(chord(root % 7, q), -1), beat * 5.0, 0.12, 0)
+                }
+            }
+        }
         return
     }
     if layer == 1 {
         for i in 0..16u64 {
             let at = from + i * s.step
-            if step_of(s.bass[bar % 2].byte(i)) is .Some(q) { play(mut out, at, .Bass, s.note(chord(root % 7, q), -1), beat * 1.9, 0.26, 0) }
+            if step_of(s.bass[bar % 2].byte(i)) is .Some(q) {
+                play(mut out, at, .Bass, s.note(chord(root % 7, q), -1), beat * 1.9, 0.26, 0)
+            }
             if last && i >= 12 { play(mut out, at, .Tom, 190.0 - (i - 12).to_f32() * 32.0, 0.24, 0.36, 0); continue }
             if s.kick.byte(i) == 'x' { play(mut out, at, .Kick, 0.0, 0.30, 0.52, 0) }
-            if s.snare.byte(i) == 'x' { play(mut out, at, .Snare, 0.0, 0.22, if i % 4 == 0 { 0.26 } else { 0.10 }, bar * 16 + i) }
-            if s.hat.byte(i) == 'x' { play(mut out, at, .Hat, 0.0, 0.07, if i % 4 == 2 { 0.13 } else { 0.07 }, bar * 16 + i) }
+            if s.snare.byte(i) == 'x' {
+                play(mut out, at, .Snare, 0.0, 0.22, if i % 4 == 0 { 0.26 } else { 0.10 }, bar * 16 + i)
+            }
+            if s.hat.byte(i) == 'x' {
+                play(mut out, at, .Hat, 0.0, 0.07, if i % 4 == 2 { 0.13 } else { 0.07 }, bar * 16 + i)
+            }
         }
         return
     }
-    // The tune, with a second voice below it the second time round.
+    // The melody, with a second voice below it on the repeat.
     let line = s.lead[bar % 8]
     let i: u64 = 0
     while i < 16 {
