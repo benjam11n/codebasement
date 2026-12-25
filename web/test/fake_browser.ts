@@ -2,8 +2,8 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 
-const here = (name: string) => new URL(name, import.meta.url)
-export const built = existsSync(here('game.wasm')) && existsSync(here('build/page.js'))
+const builtFile = (name: string) => new URL('../build/' + name, import.meta.url)
+export const built = existsSync(builtFile('game.wasm')) && existsSync(builtFile('page.js'))
 const gzipBase64 = (bytes: Uint8Array | string) => gzipSync(bytes).toString('base64')
 
 /** One source file with `n` functions that call each other. */
@@ -195,8 +195,8 @@ export async function open({
     `{ name: '${name}', note: '${note}', data: '${gzipBase64('\x01a.ts\n' + text)}' },`
   const projects = project('one', 'the first', code(4)) + project('two', 'the second', code(5))
   const script =
-    `const WASM = '${gzipBase64(readFileSync(here('game.wasm')))}'\nconst PROJECTS = [${projects}]\n` +
-    ['projects.js', 'page.js'].map(name => readFileSync(here('build/' + name), 'utf8')).join('')
+    `const WASM = '${gzipBase64(readFileSync(builtFile('game.wasm')))}'\nconst PROJECTS = [${projects}]\n` +
+    ['projects.js', 'page.js'].map(name => readFileSync(builtFile(name), 'utf8')).join('')
   const run = new Function(...Object.keys(globals), script + '\nreturn code => eval(code)')(...Object.values(globals))
   let now = 0
   const tick = async (frameCount = 1, ms = 17) => {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 
-const source = stripTypeScriptTypes(readFileSync(new URL('projects.ts', import.meta.url), 'utf8'))
+const source = stripTypeScriptTypes(readFileSync(new URL('../src/projects.ts', import.meta.url), 'utf8'))
 const { isCode, bundle, parseRepo, repoPath, pickFiles, MAX_FETCHED } = new Function(
   source + '\nreturn { isCode, bundle, parseRepo, repoPath, pickFiles, MAX_FETCHED }',
 )()

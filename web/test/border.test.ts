@@ -6,16 +6,19 @@ import { stripTypeScriptTypes } from 'node:module'
 import { built } from './fake_browser.ts'
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8')
-const page = read('page.ts')
-const projects = read('projects.ts')
-const pack = read('../pack/pack.blood')
+const page = read('../src/page.ts')
+const projects = read('../src/projects.ts')
+const pack = read('../../pack/pack.blood')
 
 /** Every match of `pattern` as an object, keyed by the first group with the second group as value. */
 const matches = (text: string, pattern: RegExp): Record<string, string> =>
   Object.fromEntries([...text.matchAll(pattern)].map(m => [m[1], m[2]]))
 
 test('key, sound and request flags match the game', () => {
-  const game = matches(read('../game/input.blood') + read('../game/app.blood'), /^pub const ([A-Z_]+): u32 = (\d+)$/gm)
+  const game = matches(
+    read('../../game/input.blood') + read('../../game/app.blood'),
+    /^pub const ([A-Z_]+): u32 = (\d+)$/gm,
+  )
   const shared = page.slice(page.indexOf('// Bit flags shared with'), page.indexOf('// End of shared values.'))
   const web = matches(shared, /([A-Z_]+) = (\d+)/g)
   assert.ok(Object.keys(web).length > 40)
@@ -40,12 +43,13 @@ test('the page and the packer read the same files', () => {
 })
 
 test('the page only calls functions the wasm exports', { skip: !built && 'not built yet: run ./build.sh' }, () => {
-  const exports = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url))))
-    .exports as unknown as Game
+  const exports = new WebAssembly.Instance(
+    new WebAssembly.Module(readFileSync(new URL('../build/game.wasm', import.meta.url))),
+  ).exports as unknown as Game
   const called = new Set([...page.matchAll(/\bb(?:lood)?\.(app_\w+)/g)].map(m => m[1]))
   for (const name of called) assert.equal(typeof exports[name as keyof Game], 'function', name)
   // Every export in web.blood is used by the page.
-  for (const [, name] of read('../game/web.blood').matchAll(/@export\("(\w+)"\)/g))
+  for (const [, name] of read('../../game/web.blood').matchAll(/@export\("(\w+)"\)/g))
     assert.ok(called.has(name), `nothing calls ${name}`)
   const sounds = Number(page.match(/SOUNDS = (\d+)/)![1])
   assert.ok(exports.app_sound(sounds - 1, 0, 0) > 0)

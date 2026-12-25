@@ -1,4 +1,4 @@
-// Runs the built page script with the real game. Needs web/game.wasm and web/build/, which ./build.sh makes.
+// Runs the built page script with the real game. Needs web/build/, which ./build.sh makes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { built, open, code, file, github, sleep } from './fake_browser.ts'

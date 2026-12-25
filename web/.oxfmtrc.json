@@ -4,6 +4,5 @@
   "semi": false,
   "singleQuote": true,
   "arrowParens": "avoid",
-  "trailingComma": "all",
-  "ignorePatterns": ["samples"]
+  "trailingComma": "all"
 }

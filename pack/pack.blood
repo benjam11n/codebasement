@@ -2,10 +2,10 @@
 /// Builds one HTML page with the game and each folder's code in it.
 namespace pack
 
-const PAGE: str = "web/index.html"
+const PAGE: str = "web/src/index.html"
 const SCRIPTS: [str; 2] = ["web/build/projects.js", "web/build/page.js"]
-const GAME: str = "web/game.wasm"
-// web/projects.ts applies the same rules in the browser. web/border.test.ts checks that they match.
+const GAME: str = "web/build/game.wasm"
+// web/src/projects.ts applies the same rules in the browser. web/test/border.test.ts checks that they match.
 const CODE_EXTENSIONS: [str; 28] = [
     ".blood", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".rs", ".java", ".kt", ".swift", ".c", ".h",
     ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".vue", ".svelte", ".zig", ".lua", ".dart", ".scala", ".ex",

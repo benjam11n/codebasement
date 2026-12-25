@@ -17,7 +17,7 @@ interface Project {
 declare const WASM: string
 declare const PROJECTS: Project[]
 
-// Bit flags shared with game/input.blood and game/app.blood. web/border.test.ts checks that the values match.
+// Bit flags shared with game/input.blood and game/app.blood. web/test/border.test.ts checks that the values match.
 // Input:
 const LEFT = 1
 const RIGHT = 2

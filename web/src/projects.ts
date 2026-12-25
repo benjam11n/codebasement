@@ -1,7 +1,7 @@
 // Which files of a project are read, how GitHub links are parsed, and how files are passed to the game.
 // Nothing here touches the page, so the tests can load this file on its own.
 
-// pack/pack.blood applies the same rules to the bundled examples. web/border.test.ts checks that they match.
+// pack/pack.blood applies the same rules to the bundled examples. web/test/border.test.ts checks that they match.
 // prettier-ignore
 const CODE_EXTENSIONS = [
   '.blood', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rs', '.java', '.kt', '.swift', '.c', '.h',

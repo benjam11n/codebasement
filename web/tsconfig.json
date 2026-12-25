@@ -1,16 +1,12 @@
 {
   "compilerOptions": {
     "target": "esnext",
-    "module": "esnext",
     "lib": ["esnext", "dom", "dom.iterable"],
-    "types": [],
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noImplicitReturns": true,
-    "noFallthroughCasesInSwitch": true,
-    "noEmitOnError": true,
-    "outDir": "build"
+    "noFallthroughCasesInSwitch": true
   },
-  "files": ["game.d.ts", "projects.ts", "page.ts"]
+  "files": []
 }

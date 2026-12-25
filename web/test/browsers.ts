@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { chromium, firefox, webkit } from 'playwright'
 
-const PAGE_URL = new URL('../codebasement.html', import.meta.url).href
+const PAGE_URL = new URL('../../codebasement.html', import.meta.url).href
 const PLAN = 6
 const chosen = process.argv.slice(2)
 
@@ -68,7 +68,7 @@ for (const type of [chromium, firefox, webkit].filter(t => !chosen.length || cho
   // End the paused run by loading an empty project, so the folder opens right away.
   await page.evaluate('busy() && blood.app_load(game, 0, 0, 0, 0)')
   // Open a local folder, then check that settings survive a reload.
-  await page.locator('#folder').setInputFiles(fileURLToPath(new URL('../game', import.meta.url)))
+  await page.locator('#folder').setInputFiles(fileURLToPath(new URL('../../game', import.meta.url)))
   await until("el('toast').textContent.startsWith('game: ')")
   await page.evaluate("withBytes([utf8('music 2\\n')], (a, n) => blood.app_restore(game, a, n)); save()")
   await page.reload()

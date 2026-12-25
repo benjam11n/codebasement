@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs every check CI runs, stopping at the first failure.
 #   ./check.sh             needs what build.sh needs
-#   ./check.sh browsers    also runs web/browsers.ts in Chromium, Firefox and WebKit
+#   ./check.sh browsers    also runs web/test/browsers.ts in Chromium, Firefox and WebKit
 set -e
 cd "$(dirname "$0")"
 BLOOD="${BLOOD:-blood}"
@@ -17,16 +17,15 @@ if LC_ALL=C.UTF-8 grep -nE '^.{121,}' game/*.blood pack/*.blood; then exit 1; fi
 step "Blood: tests"
 "$BLOOD" test
 step "TypeScript: types, lint and formatting"
-npx tsc -p web --noEmit
-npx tsc
-npx oxlint --deny-warnings
-npx oxfmt --check
+npm --prefix web run -s typecheck
+npm --prefix web run -s lint
+npm --prefix web run -s format:check
 step "Build"
 ./build.sh
-step "Node tests"
-node --test web/*.test.ts
+step "TypeScript: tests"
+npm --prefix web run -s test
 if [ "$1" = browsers ]; then
   step "Browsers"
-  node web/browsers.ts
+  npm --prefix web run -s browsers
 fi
 printf '\nAll checks passed.\n'

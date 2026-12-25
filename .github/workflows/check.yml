@@ -20,7 +20,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: web/package-lock.json
       - run: npm ci
+        working-directory: web
       - name: Install Blood 0.0.19 and wasm-ld
         env:
           FILE: blood-0.0.19-linux-x86_64.tar.gz
@@ -35,6 +37,7 @@ jobs:
           mkdir "$RUNNER_TEMP/blood" && tar xzf "$FILE" -C "$RUNNER_TEMP/blood" && rm "$FILE"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - name: Install Playwright browsers
+        working-directory: web
         run: npx playwright install --with-deps chromium firefox webkit
       - run: ./check.sh browsers
       - uses: actions/upload-artifact@v7

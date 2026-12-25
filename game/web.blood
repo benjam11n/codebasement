@@ -1,4 +1,4 @@
-/// The wasm exports that web/page.ts calls. Buffers are owned by the caller.
+/// The wasm exports that web/src/page.ts calls. Buffers are owned by the caller.
 namespace codebasement
 
 struct Machine { app: App, art: Painter, w: u64, h: u64 }
@@ -19,7 +19,7 @@ pub fn app_add_project(handle: u64, name: [u8], note: [u8]) {
     std.hot.box_put<Machine>(handle, move m)
 }
 
-/// Loads a project in the format web/projects.ts `bundle` writes. Returns the number of floors.
+/// Loads a project in the format web/src/projects.ts `bundle` writes. Returns the number of floors.
 @export("app_load")
 pub fn app_load(handle: u64, source: [u8], name: [u8]) -> u32 {
     let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }

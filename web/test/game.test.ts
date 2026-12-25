@@ -1,4 +1,4 @@
-// Calls the built wasm directly, the way web/page.ts does. Needs web/game.wasm, which ./build.sh makes.
+// Calls the built wasm directly, the way web/src/page.ts does. Needs web/build/game.wasm, which ./build.sh makes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -19,7 +19,7 @@ let wasmModule: WebAssembly.Module | undefined
 
 /** A fresh game instance with a frame buffer, plus helpers that copy data in and out of wasm memory. */
 function start(seed = 1n) {
-  wasmModule ??= new WebAssembly.Module(readFileSync(new URL('game.wasm', import.meta.url)))
+  wasmModule ??= new WebAssembly.Module(readFileSync(new URL('../build/game.wasm', import.meta.url)))
   const b = new WebAssembly.Instance(wasmModule, {}).exports as unknown as Game & Probe
   b.__wasm_call_ctors?.()
   const alloc = (size: number) => Number(b.blood_alloc(size || 1, 16)) >>> 0
@@ -65,7 +65,7 @@ function start(seed = 1n) {
   }
 }
 
-/** Bundles files the way web/projects.ts does. */
+/** Bundles files the way web/src/projects.ts does. */
 const bundle = (files: Record<string, string>) =>
   Object.entries(files)
     .map(([path, text]) => `\x01${path}\n${text}`)
@@ -133,7 +133,7 @@ check('malformed projects load without crashing', () => {
 })
 
 check('a project truncated at any point still loads', () => {
-  const dir = new URL('../game/', import.meta.url)
+  const dir = new URL('../../game/', import.meta.url)
   const files = readdirSync(dir).filter(name => /^(beast|menu|tale)\.blood$/.test(name))
   const data = bytes(bundle(Object.fromEntries(files.map(name => [name, readFileSync(new URL(name, dir), 'utf8')]))))
   for (let i = 1; i < 60; i++) {

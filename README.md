@@ -27,7 +27,7 @@ To link to a repo, add it to the address: `https://codebasement.pages.dev/#sindr
 You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Node 24 and `wasm-ld` (`brew install lld`). On Linux you also need Clang 19 or later, with `BLOOD_CC` set to it.
 
 ```sh
-npm install
+npm install --prefix web
 ./build.sh   # builds codebasement.html
 ./check.sh   # lint, types, tests and build
 ```
@@ -39,8 +39,8 @@ To build a page with your own projects in it:
 ```
 
 - `game/`: the game (Blood)
-- `web/`: input, audio and file loading in the browser (TypeScript)
 - `pack/`: puts everything into one HTML file (Blood)
+- `web/`: input, audio and file loading in the browser (TypeScript, with its own `package.json`)
 - `samples/`: the example projects
 
 ## License

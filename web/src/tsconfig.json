@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "esnext",
+    "types": [],
+    "noEmitOnError": true,
+    "outDir": "../build"
+  },
+  "files": ["game.d.ts", "projects.ts", "page.ts"]
+}

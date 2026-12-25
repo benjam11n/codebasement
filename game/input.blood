@@ -1,4 +1,4 @@
-/// Values exchanged with the page: input bits, sound cues and music flags. web/page.ts has the same values.
+/// Values exchanged with the page: input bits, sound cues and music flags. web/src/page.ts has the same values.
 namespace codebasement
 
 // Input bits.
