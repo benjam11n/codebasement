@@ -1,5 +1,5 @@
 // Projects: which of their files matter, what a GitHub link leads to, and how files are handed to the game.
-// Nothing in here touches the page, so that `node --test web/` can try it without one.
+// Nothing in here touches the page, so that `node --test web/*.test.mjs` can try it without one.
 
 // pack/pack.blood has the same rules for projects that are put into the page; web/border.test.mjs compares them.
 const CODE = ['.blood', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.go', '.rs', '.java', '.kt', '.swift', '.c', '.h', '.cc', '.cpp', '.hpp', '.cs', '.rb', '.php', '.vue', '.svelte', '.zig', '.lua', '.dart', '.scala', '.ex']

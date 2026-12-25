@@ -19,6 +19,6 @@ npx --yes -p typescript@5.7.2 tsc -p web
 step "building"
 ./build.sh
 step "the page and the built game: tests"
-node --test web/
+node --test web/*.test.mjs
 if [ "$1" = browsers ]; then step "the finished page in real browsers"; node web/browsers.mjs; fi
 printf '\nAll fine.\n'

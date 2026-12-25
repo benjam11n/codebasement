@@ -1,4 +1,4 @@
-// node --test web/
+// node --test web/*.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
