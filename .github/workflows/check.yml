@@ -1,4 +1,4 @@
-# Runs check.sh for every change, so that nobody has to remember to.
+# Runs check.sh for every change. On main, a build that passes goes to https://codebasement.pages.dev.
 name: check
 on:
   push:
@@ -6,6 +6,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# A newer push replaces an older run, so an old build is never deployed over a new one.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-24.04
@@ -37,3 +41,35 @@ jobs:
         with:
           name: codebasement
           path: codebasement.html
+
+  deploy:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: https://codebasement.pages.dev
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          name: codebasement
+          path: site
+      - run: mv site/codebasement.html site/index.html
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --yes wrangler@4.177.0 pages deploy site --project-name codebasement --branch main --commit-hash "$GITHUB_SHA"
+      - name: The live page is the one that was tested
+        run: |
+          for _ in $(seq 30); do
+            curl -fsS https://codebasement.pages.dev/ | cmp -s - site/index.html && exit 0
+            sleep 5
+          done
+          echo "codebasement.pages.dev still has another version" >&2
+          exit 1
