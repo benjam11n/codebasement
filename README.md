@@ -92,7 +92,7 @@ These are then the examples of that page. If a project has a license file, that 
 
 ## Building
 
-Needs [Blood](https://github.com/anomalyco/blood) 0.0.19 and wasm-ld (`brew install lld`).
+Needs [Blood](https://github.com/anomalyco/blood) 0.0.19 and wasm-ld (`brew install lld`). On Linux also Clang 19 or later (`apt install clang-19 lld-19`, and `BLOOD_CC=clang-19`): Blood says 16, but that is not enough for WebAssembly.
 
 ```sh
 ./build.sh           # codebasement.html and the command above

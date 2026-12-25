@@ -20,7 +20,10 @@ jobs:
           FILE: blood-0.0.19-linux-x86_64.tar.gz
           SUM: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
         run: |
-          sudo apt-get update && sudo apt-get install -y clang lld
+          # WebAssembly from Blood 0.0.19 needs Clang 19 or later; the usual one here is 18.
+          sudo apt-get update && sudo apt-get install -y clang-19 lld-19
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+          echo BLOOD_CC=/usr/lib/llvm-19/bin/clang >> "$GITHUB_ENV"
           curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.19/$FILE"
           echo "$SUM  $FILE" | sha256sum -c
           mkdir "$RUNNER_TEMP/blood" && tar xzf "$FILE" -C "$RUNNER_TEMP/blood" && rm "$FILE"
