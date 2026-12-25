@@ -506,7 +506,9 @@ function mute(on: boolean) {
 
 /** Audio the game can write: a sound, one channel of the reverb, or one layer of a song. */
 type AudioJob =
-  { what: 'sound'; i: number } | { what: 'reverb'; side: number } | { what: 'song'; song: number; layer: number }
+  | { what: 'sound'; i: number }
+  | { what: 'reverb'; side: number }
+  | { what: 'song'; song: number; layer: number }
 
 // Audio is written by a second instance of the game in a worker, so that drawing never waits for it.
 // renderAudio is also copied into that worker as source text, so it may only use its arguments.

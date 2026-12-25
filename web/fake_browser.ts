@@ -203,7 +203,7 @@ export async function open({
     for (let i = 0; i < frameCount; i++) {
       now += ms
       for (const callback of frames.splice(0)) callback(now)
-      await null
+      await Promise.resolve()
     }
     await sleep(0)
   }

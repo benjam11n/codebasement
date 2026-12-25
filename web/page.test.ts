@@ -135,7 +135,7 @@ check('GitHub repos and folders load and update the address', async () => {
   assert.equal(p.location.hash, '#ann/lib/tree/main/src/%5Bid%5D')
   assert.equal(p.toast(), 'lib: 1 files, ready')
   // Paths are relative to the chosen folder.
-  assert.match(p.run('new TextDecoder().decode(PROJECTS[2].data)'), /^\x01b\.ts\n/)
+  assert.ok(p.run('new TextDecoder().decode(PROJECTS[2].data)').startsWith('\x01b.ts\n'))
   // A second repo with the same name is labelled with its owner.
   p.run("openRepo('bob/lib')")
   await p.until("location.hash === '#bob/lib'")
@@ -296,7 +296,7 @@ check('settings survive a reload', async () => {
 
 check('sounds are rendered with or without a working worker', async () => {
   const BrokenWorker = class {
-    onmessage(_: unknown) {}
+    onmessage: (event: unknown) => void = () => {}
     postMessage(m: { id?: number }) {
       if (m.id) setTimeout(() => this.onmessage({ data: { failed: true } }))
     }

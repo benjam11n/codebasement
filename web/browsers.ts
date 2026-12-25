@@ -57,7 +57,8 @@ for (const type of [chromium, firefox, webkit].filter(t => !chosen.length || cho
         requestAnimationFrame(function next(now) {
           times.push(now - previous)
           previous = now
-          times.length < 240 ? requestAnimationFrame(next) : done(times.sort((a, b) => a - b)[120])
+          if (times.length < 240) requestAnimationFrame(next)
+          else done(times.sort((a, b) => a - b)[120])
         })
       }),
   )

@@ -59,6 +59,8 @@ function bundle(files: Files) {
   const parts: string[] = []
   let size = 0
   for (const [path, raw] of files) {
+    // Bytes 0 to 8 are removed, because byte 1 separates files in the bundle.
+    // oxlint-disable-next-line no-control-regex
     const text = raw.replace(/[\x00-\x08]/g, '')
     if (!text || !isHandwritten(text) || size > MAX_PROJECT_BYTES) continue
     size += text.length

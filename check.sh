@@ -16,10 +16,11 @@ step "Blood: lines at most 120 characters"
 if LC_ALL=C.UTF-8 grep -nE '^.{121,}' game/*.blood pack/*.blood; then exit 1; fi
 step "Blood: tests"
 "$BLOOD" test
-step "TypeScript: types and formatting"
+step "TypeScript: types, lint and formatting"
 npx tsc -p web --noEmit
 npx tsc
-npx prettier --check .
+npx oxlint --deny-warnings
+npx oxfmt --check
 step "Build"
 ./build.sh
 step "Node tests"
