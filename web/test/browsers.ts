@@ -1,6 +1,6 @@
 // Loads the built page in Chromium, Firefox and WebKit, headless and muted.
-//   npx playwright install chromium firefox webkit
-//   npm run browsers [chromium|firefox|webkit ...]
+//   pnpm exec playwright install chromium firefox webkit
+//   pnpm browsers [chromium|firefox|webkit ...]
 // Not a .test.ts file, because it needs the Playwright browsers.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'

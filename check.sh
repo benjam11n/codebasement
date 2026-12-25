@@ -17,15 +17,15 @@ if LC_ALL=C.UTF-8 grep -rnE --include='*.blood' '^.{121,}' codemap game pack; th
 step "Blood: tests"
 "$BLOOD" test
 step "TypeScript: types, lint and formatting"
-npm --prefix web run -s typecheck
-npm --prefix web run -s lint
-npm --prefix web run -s format:check
+pnpm -C web -s run typecheck
+pnpm -C web -s run lint
+pnpm -C web -s run format:check
 step "Build"
 ./build.sh
 step "TypeScript: tests"
-npm --prefix web run -s test
+pnpm -C web -s run test
 if [ "$1" = browsers ]; then
   step "Browsers"
-  npm --prefix web run -s browsers
+  pnpm -C web -s run browsers
 fi
 printf '\nAll checks passed.\n'

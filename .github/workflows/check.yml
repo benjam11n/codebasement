@@ -16,12 +16,15 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-      - run: npm ci
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
         working-directory: web
       - name: Install Blood 0.0.19 and wasm-ld
         timeout-minutes: 10
@@ -39,7 +42,7 @@ jobs:
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - name: Install Playwright browsers
         working-directory: web
-        run: npx playwright install --with-deps chromium firefox webkit
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
       - run: ./check.sh browsers
       - uses: actions/upload-artifact@v7
         with:
@@ -55,6 +58,9 @@ jobs:
       name: production
       url: https://codebasement.pages.dev
     steps:
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.30.1
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -68,7 +74,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: 'false'
-        run: npx --yes wrangler@4.177.0 pages deploy site --project-name codebasement --branch main --commit-hash "$GITHUB_SHA"
+        run: pnpm dlx wrangler@4.177.0 pages deploy site --project-name codebasement --branch main --commit-hash "$GITHUB_SHA"
       - name: Check that the live page matches the build
         run: |
           for _ in $(seq 30); do

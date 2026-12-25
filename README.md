@@ -24,10 +24,10 @@ To link to a repo, add it to the address: `https://codebasement.pages.dev/#sindr
 
 ## Development
 
-You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Node 24 and `wasm-ld` (`brew install lld`). On Linux you also need Clang 19 or later, with `BLOOD_CC` set to it.
+You need [Blood](https://github.com/anomalyco/blood) 0.0.19, Node 24, pnpm and `wasm-ld` (`brew install lld`). On Linux you also need Clang 19 or later, with `BLOOD_CC` set to it.
 
 ```sh
-npm install --prefix web
+pnpm -C web install
 ./build.sh   # builds codebasement.html
 ./check.sh   # lint, types, tests and build
 ```
