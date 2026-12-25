@@ -195,6 +195,16 @@ check('a project that breaks it on the way from the menu is one crash, not two',
   assert.match(p.says(), /too much/)
 })
 
+check('somebody can switch tabs while it starts again', async () => {
+  const p = await open()
+  await p.press('KeyS')
+  p.run('game = null')
+  p.page.hidden = true; p.page.fire('visibilitychange')
+  assert.equal(p.sounds[0].state, 'suspended')
+  p.page.hidden = false; p.page.fire('visibilitychange')
+  assert.equal(p.sounds[0].state, 'running')
+})
+
 check('settings are still there after a reload', async () => {
   const p = await open()
   p.run("lend([text('music 2\\neffects 9\\nshake 0\\n')], (a, n) => blood.app_restore(game, a, n)); save()")

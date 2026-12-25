@@ -230,7 +230,7 @@ function settle() {
   if (on && audio.state === 'suspended') audio.resume()
   if (!on && audio.state === 'running') audio.suspend()
   const t = audio.currentTime
-  music.gain.setTargetAtTime((blood.app_loud(game!, 0) / 10) ** 1.6 * 1.1, t, .05); effects.gain.setTargetAtTime((blood.app_loud(game!, 1) / 10) ** 1.6 * 1.2, t, .05)
+  if (game !== null) { music.gain.setTargetAtTime((blood.app_loud(game, 0) / 10) ** 1.6 * 1.1, t, .05); effects.gain.setTargetAtTime((blood.app_loud(game, 1) / 10) ** 1.6 * 1.2, t, .05) }
   master.gain.setTargetAtTime(muted ? 0 : 1, t, .03)
 }
 function mute(on: boolean) { muted = on; store.set('muted', on ? '1' : '0'); toast(on ? 'sound off (M)' : 'sound on (M)', 1200); if (!on) wake(); settle() }
