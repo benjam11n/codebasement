@@ -1,0 +1,3 @@
+[tools]
+# Matches package.json packageManager, which CI installs.
+pnpm = "12.30.1"
