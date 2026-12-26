@@ -26,17 +26,17 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
         working-directory: web
-      - name: Install Blood 0.0.19 and wasm-ld
+      - name: Install Blood 0.0.23 and wasm-ld
         timeout-minutes: 10
         env:
-          FILE: blood-0.0.19-linux-x86_64.tar.gz
-          SUM: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
+          FILE: blood-0.0.23-linux-x86_64.tar.gz
+          SUM: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
         run: |
-          # Blood 0.0.19 needs Clang 19 or later for WebAssembly; the runner image ships 18.
+          # Clang 19: Blood 0.0.19 could not build WebAssembly with the runner image's Clang 18. Not retried since.
           sudo apt-get update && sudo apt-get install -y clang-19 lld-19
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
           echo BLOOD_CC=/usr/lib/llvm-19/bin/clang >> "$GITHUB_ENV"
-          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.19/$FILE"
+          curl -fsSLO "https://github.com/anomalyco/blood/releases/download/v0.0.23/$FILE"
           echo "$SUM  $FILE" | sha256sum -c
           mkdir "$RUNNER_TEMP/blood" && tar xzf "$FILE" -C "$RUNNER_TEMP/blood" && rm "$FILE"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"

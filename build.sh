@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds codebasement.html. Needs Blood 0.0.19, wasm-ld (brew install lld), Node 24 and `pnpm install` in web/.
+# Builds codebasement.html. Needs Blood 0.0.23, wasm-ld (brew install lld), Node 24 and `pnpm install` in web/.
 #   ./build.sh                                  makes codebasement.html with the projects in samples/
 #   ./codebasement OUT.html FOLDER[=NAME] ...   makes a page with your own projects
 set -e
