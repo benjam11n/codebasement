@@ -3,24 +3,23 @@ namespace codebasement
 
 /// The twenty monster kinds.
 @derive(Copy, Eq)
-pub enum Breed {
+pub enum MonsterKind {
     Grunt, Spiker, Roller, Blinker, Warden, Splitter, Ghost, Sniper, Brute, Listener, Logger, Timer, Thrower, Builder,
     Nested, Switcher, Helper, Copycat, Getter, Regex
 }
 
 /// Field guide order: the most common kinds first.
-pub const BREEDS: [Breed; 20] = [
-    Breed.Grunt, Breed.Spiker, Breed.Roller, Breed.Blinker, Breed.Warden, Breed.Splitter, Breed.Ghost, Breed.Sniper,
-    Breed.Brute, Breed.Listener, Breed.Logger, Breed.Timer, Breed.Thrower, Breed.Builder, Breed.Nested,
-    Breed.Switcher, Breed.Helper, Breed.Copycat, Breed.Getter, Breed.Regex,
+pub const MONSTER_KINDS: [MonsterKind; 20] = [
+    .Grunt, .Spiker, .Roller, .Blinker, .Warden, .Splitter, .Ghost, .Sniper, .Brute, .Listener,
+    .Logger, .Timer, .Thrower, .Builder, .Nested, .Switcher, .Helper, .Copycat, .Getter, .Regex,
 ]
 
 /// A block's metrics and the monster kind it was given.
 @derive(Copy)
-pub struct Traits { pub code: codemap.Metrics, pub breed: Breed }
+pub struct Traits { pub code: codemap.Metrics, pub kind: MonsterKind }
 
 /// Whether the code qualifies for this monster kind.
-pub fn Traits.fits(t: Traits, b: Breed) -> bool {
+pub fn Traits.fits(t: Traits, b: MonsterKind) -> bool {
     let q = t.code
     match b {
         .Grunt => true, .Spiker => q.branches >= 2, .Roller => q.loops > 0, .Blinker => q.waits > 0,
@@ -33,7 +32,7 @@ pub fn Traits.fits(t: Traits, b: Breed) -> bool {
 }
 
 /// How strongly a kind is preferred when a function qualifies for several. Common reasons need more.
-priv fn Breed.weight(b: Breed) -> f32 {
+priv fn MonsterKind.weight(b: MonsterKind) -> f32 {
     match b {
         .Grunt => 1000.0, .Splitter => 0.4, .Copycat | .Regex => 0.6, .Timer | .Thrower | .Listener => 0.8,
         .Blinker | .Warden => 1.0, .Switcher | .Logger => 1.1, .Ghost => 1.4, .Getter | .Builder | .Brute => 1.5,
@@ -46,24 +45,26 @@ priv fn Breed.weight(b: Breed) -> f32 {
 /// deterministic.
 pub fn assign_traits(s: codemap.Survey) -> Vec<Traits> {
     let out: Vec<Traits> = []
-    for b in 0..s.blocks.len() { out.push(Traits { code: s.metrics(b), breed: .Grunt }) }
+    for b in 0..s.blocks.len() { out.push(Traits { code: s.metrics(b), kind: .Grunt }) }
     let many: [f32; 20] = [1.0; 20]
     for b in 0..s.blocks.len() {
         if s.blocks[b].kind != codemap.Kind.Call { continue }
         let least: f32 = 1.0e9
         let to: u64 = 0
         for i in 0..20u64 {
-            if out[b].fits(BREEDS[i]) { let v = many[i] * BREEDS[i].weight(); if v < least { least = v; to = i } }
+            if !out[b].fits(MONSTER_KINDS[i]) { continue }
+            let v = many[i] * MONSTER_KINDS[i].weight()
+            if v < least { least = v; to = i }
         }
         many[to] += 1.0
-        out[b].breed = BREEDS[to]
+        out[b].kind = MONSTER_KINDS[to]
     }
     out
 }
 
 /// How much of a room's danger budget it uses.
 pub fn Traits.cost(q: Traits) -> f32 {
-    let own: f32 = match q.breed {
+    let own: f32 = match q.kind {
         .Grunt => 4.5, .Ghost | .Copycat => 6.5, .Listener | .Logger | .Timer | .Getter | .Helper => 7.0,
         .Spiker | .Roller | .Thrower | .Switcher => 8.0,
         .Blinker | .Warden | .Sniper | .Regex => 9.0, .Splitter | .Nested | .Builder => 10.0, .Brute => 14.0
@@ -74,7 +75,7 @@ pub fn Traits.cost(q: Traits) -> f32 {
 /// Shots per burst.
 pub fn Traits.ways(q: Traits) -> u64 { std.num.clamp(q.code.branches + 1, 4, 12) }
 
-pub fn Breed.name(b: Breed) -> str {
+pub fn MonsterKind.name(b: MonsterKind) -> str {
     match b {
         .Grunt => "Grunt", .Spiker => "Brancher", .Roller => "Looper", .Blinker => "Promise", .Warden => "Catcher",
         .Splitter => "Recursor",
@@ -86,7 +87,7 @@ pub fn Breed.name(b: Breed) -> str {
 }
 
 /// What in the code produces this kind.
-pub fn Breed.cause(b: Breed) -> str {
+pub fn MonsterKind.cause(b: MonsterKind) -> str {
     match b {
         .Grunt => "short and plain", .Spiker => "two or more ifs", .Roller => "a loop", .Blinker => "async or await",
         .Warden => "try",
@@ -100,7 +101,7 @@ pub fn Breed.cause(b: Breed) -> str {
 }
 
 /// What this kind does.
-pub fn Breed.habit(b: Breed) -> str {
+pub fn MonsterKind.behaviour(b: MonsterKind) -> str {
     match b {
         .Grunt => "runs at you", .Spiker => "shoots once for every branch", .Roller => "rolls, bounces, gets dizzy",
         .Blinker => "gone, and back somewhere else",

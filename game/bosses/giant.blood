@@ -4,8 +4,8 @@ namespace codebasement
 /// The character shown at a body slot: the first one mapped to it whose line is still intact.
 pub fn Boss.skin(b: Boss, slot: u64) -> Option<u64> {
     let i = slot
-    while i < b.script.inks.len() {
-        if b.alive[b.script.inks[i].line.to_u64()] { return .Some(i) }
+    while i < b.source.inks.len() {
+        if b.alive[b.source.inks[i].line.to_u64()] { return .Some(i) }
         i += b.body.slots.len()
     }
     .None
@@ -27,7 +27,7 @@ fn Boss.measure(mut b: Boss, x: f32, y: f32) {
     for n in mut b.near { n = 1.0e12 }
     for i in 0..b.body.slots.len() {
         let .Some(ink) = b.skin(i) else { continue }
-        let line = b.script.inks[ink].line.to_u64()
+        let line = b.source.inks[ink].line.to_u64()
         let dx = b.body.sx[i] - x
         let dy = b.body.sy[i] - y
         b.near[line] = std.f32.min(b.near[line], dx * dx + dy * dy)
@@ -241,7 +241,7 @@ fn Run.plot_giant(mut r: Run, mut b: Boss, d: f32) -> Deed {
     if b.traits.code.branches > 0 { can.push(Deed.Burst) }
     if b.traits.code.loops > 0 { can.push(Deed.Whirl) }
     if b.traits.code.waits > 0 { can.push(Deed.Fade) }
-    if r.beasts.len() < 2 && b.angry { can.push(Deed.Call) }
+    if r.monsters.len() < 2 && b.angry { can.push(Deed.Call) }
     let next = r.choose(mut b, can)
     // Too close for anything else.
     if d < 95.0 && r.dice.roll() < 0.6 { b.last = 0; return Deed.Raise }
@@ -250,7 +250,7 @@ fn Run.plot_giant(mut r: Run, mut b: Boss, d: f32) -> Deed {
 
 /// Throws one of its lines at the player, as a row of characters.
 fn Run.hurl(mut r: Run, b: Boss) -> u32 {
-    let l = b.script.lines[r.dice.pick(b.script.lines.len())]
+    let l = b.source.lines[r.dice.pick(b.source.lines.len())]
     let n = std.num.min(l.to - l.from, 9)
     let hand = b.pose.hands[b.side]
     let dx = r.me.x - hand.x
@@ -260,7 +260,7 @@ fn Run.hurl(mut r: Run, b: Boss) -> u32 {
     // Characters run along the line, perpendicular to its flight.
     let flip: f32 = if s > 0.0 { -1.0 } else { 1.0 }
     for i in 0..n {
-        let ch = b.script.inks[l.from + i].ch
+        let ch = b.source.inks[l.from + i].ch
         if ch == ' ' { continue }
         let o = (i.to_f32() - (n - 1).to_f32() * 0.5) * 11.0 * flip
         r.fire(hand.x - s * o, hand.y + c * o, a, 178.0, ch, b.block)

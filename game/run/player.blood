@@ -61,11 +61,11 @@ fn Run.steer(mut r: Run, dt: f32, now: Input) -> u32 {
     }
     // Dash that damages.
     if m.dash > 0.0 && r.kit.spikes {
-        for i in 0..r.beasts.len() {
-            if r.beasts[i].stung > 0.0 || r.beasts[i].age < 0.0 || r.beasts[i].hp <= 0.0 { continue }
-            let reach = r.beasts[i].r + 10.0
-            if std.f32.abs(r.beasts[i].x - m.x) < reach && std.f32.abs(r.beasts[i].y - m.y) < reach {
-                r.beasts[i].stung = 0.4
+        for i in 0..r.monsters.len() {
+            if r.monsters[i].stung > 0.0 || r.monsters[i].age < 0.0 || r.monsters[i].hp <= 0.0 { continue }
+            let reach = r.monsters[i].r + 10.0
+            if std.f32.abs(r.monsters[i].x - m.x) < reach && std.f32.abs(r.monsters[i].y - m.y) < reach {
+                r.monsters[i].stung = 0.4
                 cues |= r.hit(i, r.kit.damage * 2.6, m.x, m.y, false)
             }
         }
@@ -134,7 +134,7 @@ fn Run.mine(mut r: Run, from: Point, angle: f32, share: f32) {
 }
 
 pub fn Run.harm(mut r: Run, by: u64, x: f32, y: f32) -> u32 {
-    if r.me.safe > 0.0 || r.stage != Stage.Play { return 0 }
+    if r.me.safe > 0.0 || r.phase != Phase.Play { return 0 }
     // No damage from leftover shots once the boss is dying.
     if r.boss is .Some(b) { if b.deed == Deed.Dying { return 0 } }
     r.me.safe = 1.15
@@ -172,7 +172,7 @@ pub fn Run.harm(mut r: Run, by: u64, x: f32, y: f32) -> u32 {
         r.tell("Undone. One heart left")
         return HURT | HEAL
     }
-    r.stage = .Dead
+    r.phase = .Dead
     r.t = 0.0
     r.glee = 99.0
     r.freeze = 0.35

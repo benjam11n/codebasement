@@ -34,10 +34,10 @@ test "help and guide text fits its lines" {
     for e in PLAIN { assert e.says().len() > 0 && e.says().len() <= LARGE }
     for k in ALWAYS { assert k.0.len() <= 30 }
     for t in TOOLS { assert t.name().len() <= LARGE / 2 && t.says().len() <= 46 }
-    for b in BREEDS {
+    for b in MONSTER_KINDS {
         // Guide entries have the name on the left and the reason on the right.
         assert 114 + span(b.name()) + 8 < 420 - b.cause().len().to_i32() * 6
-        assert b.habit().len() <= 50 && "${b.name()}: ${b.habit()}".len() <= LARGE
+        assert b.behaviour().len() <= 50 && "${b.name()}: ${b.behaviour()}".len() <= LARGE
     }
     for h in HEROES { for l in wrap(h.says(), 19) { assert l.len() <= 19 }; assert wrap(h.says(), 19).len() <= 3 }
 }
@@ -90,12 +90,12 @@ test "no screen flickers" {
     let was: Vec<u32> = Vec.filled(129600, 0u32)
     let now: Vec<u32> = Vec.filled(129600, 0u32)
     for (s, end) in [
-        (Screen.Title, Stage.Play), (Screen.Samples, Stage.Play), (Screen.Plan, Stage.Play), (Screen.Keys, Stage.Play),
-        (Screen.Guide, Stage.Play), (Screen.Log, Stage.Play), (Screen.Settings, Stage.Play), (Screen.Pause, Stage.Play),
-        (Screen.Play, Stage.Dead), (Screen.Play, Stage.Won)
+        (Screen.Title, Phase.Play), (Screen.Samples, Phase.Play), (Screen.Plan, Phase.Play), (Screen.Keys, Phase.Play),
+        (Screen.Guide, Phase.Play), (Screen.Log, Phase.Play), (Screen.Settings, Phase.Play), (Screen.Pause, Phase.Play),
+        (Screen.Play, Phase.Dead), (Screen.Play, Phase.Won)
     ] {
         a.screen = s
-        a.run.stage = end
+        a.run.phase = end
         let turns: Vec<u64> = Vec.filled(129600, 0u64)
         for k in 0..61u64 {
             // All animations have finished.
@@ -146,16 +146,16 @@ test "non-ASCII names display everywhere" {
             a.descend()
             for k in 0..a.run.floor.chambers.len() { a.run.floor.chambers[k].seen = true }
             a.run.tell(long)
-            for q in [Stage.Descend, Stage.Versus, Stage.Play, Stage.Dead, Stage.Won] {
+            for q in [Phase.Descend, Phase.Versus, Phase.Play, Phase.Dead, Phase.Won] {
                 for map in [false, true] {
-                    a.run.stage = q
+                    a.run.phase = q
                     a.run.t = 9.0
                     a.big_map = map
                     page.draw(mut a, mut out.items.slice_mut(0, 129600))
                 }
             }
             // Every room, with the text on its walls and doors.
-            a.run.stage = .Play
+            a.run.phase = .Play
             a.big_map = false
             for k in 0..a.run.floor.chambers.len() {
                 let _ = a.run.enter(k, 0)

@@ -105,8 +105,8 @@ priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
         let q = std.f32.sqrt((p.bx - x) * (p.bx - x) + (p.by - y) * (p.by - y))
         if q < SPLASH + 14.0 { bad += (SPLASH + 14.0 - q) * 7.0 }
     }
-    for e in r.beasts {
-        if e.traits.breed == Breed.Timer && e.act == Act.Warn {
+    for e in r.monsters {
+        if e.traits.kind == MonsterKind.Timer && e.act == Act.Warn {
             let q = std.f32.sqrt((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y))
             if q < 100.0 { bad += (100.0 - q) * 6.0 }
         }
@@ -271,7 +271,7 @@ pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
                     let q = dx * dx + dy * dy
                     if q < 24.0 * 24.0 { bad += soon * (if q < 14.0 * 14.0 { 400.0 } else { 60.0 }) }
                 }
-                for e in r.beasts {
+                for e in r.monsters {
                     let ex = if e.gone > 0.9 { e.to.x } else { e.x + e.vx * t }
                     let ey = if e.gone > 0.9 { e.to.y } else { e.y + e.vy * t }
                     let q = std.f32.sqrt((ex - x) * (ex - x) + (ey - y) * (ey - y)) - e.r
@@ -314,7 +314,7 @@ pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
         } else if r.tool == Tool.Install {
             !r.closed()
         } else {
-            r.closed() && (r.beasts.len() > 3 || r.boss.is_some())
+            r.closed() && (r.monsters.len() > 3 || r.boss.is_some())
         }
         if worth && b.dice.roll() < 0.02 { held |= USE }
     }

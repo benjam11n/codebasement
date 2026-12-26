@@ -58,7 +58,7 @@ fn Run.run_eye(mut r: Run, mut b: Boss, dt: f32) -> u32 {
             }
             if b.t > b.wait + 1.1 {
                 let can: Vec<Deed> = [Deed.Burst, Deed.Beams, Deed.Blades, Deed.Fade]
-                if r.beasts.len() < 2 && b.angry { can.push(Deed.Call) }
+                if r.monsters.len() < 2 && b.angry { can.push(Deed.Call) }
                 next = r.choose(mut b, can)
                 if next == Deed.Beams || next == Deed.Blades { cues |= WARN }
             }

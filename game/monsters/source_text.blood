@@ -9,11 +9,11 @@ pub struct Ink { pub ch: u8, pub hue: codemap.Hue, pub line: u32 }
 @derive(Copy)
 pub struct Line { pub from: u64, pub to: u64, pub weight: u64 }
 
-pub struct Script { pub inks: Vec<Ink>, pub lines: Vec<Line>, pub length: u64 }
+pub struct SourceText { pub inks: Vec<Ink>, pub lines: Vec<Line>, pub length: u64 }
 
 /// Parses source text. Indentation and blank lines produce no characters.
-pub fn Script.read(source: [u8]) -> Script {
-    let s = Script { inks: [], lines: [], length: 0 }
+pub fn SourceText.read(source: [u8]) -> SourceText {
+    let s = SourceText { inks: [], lines: [], length: 0 }
     let at: u64 = 0
     while at < source.len() {
         let end = at

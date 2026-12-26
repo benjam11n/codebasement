@@ -101,7 +101,7 @@ pub fn app_scene(handle: u64) -> u32 {
     let x: u32 = if m.app.waiting() {
         4
     } else {
-        match m.app.screen { .Tale => 1, .Play => (if m.app.run.stage is .Dead | .Won { 3 } else { 2 }), _ => 0 }
+        match m.app.screen { .Story => 1, .Play => (if m.app.run.phase is .Dead | .Won { 3 } else { 2 }), _ => 0 }
     }
     std.hot.box_put<Machine>(handle, move m)
     x

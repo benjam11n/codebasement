@@ -42,7 +42,7 @@ pub fn Save.towards(s: Save, hero: u64) -> str { if hero == 1 { "${std.num.min(s
 
 /// The number of monster kinds met.
 pub fn Save.known(s: Save) -> u64 { let n: u64 = 0; let q = s.met; while q > 0 { n += q % 2; q /= 2 }; n }
-pub fn Save.knows(s: Save, breed: u64) -> bool { let q = s.met; for _ in 0..breed { q /= 2 }; q % 2 == 1 }
+pub fn Save.knows(s: Save, kind: u64) -> bool { let q = s.met; for _ in 0..kind { q /= 2 }; q % 2 == 1 }
 
 pub fn Save.fastest(s: Save, project: str) -> Option<u64> {
     for b in s.best { if b.0 == project { return .Some(b.1) } }
@@ -127,7 +127,7 @@ pub fn Save.read(text: str) -> Save {
         else if key == "runs" { s.runs = number(v) }
         else if key == "wins" { s.wins = number(v) }
         else if key == "clean" { s.clean = number(v) }
-        else if key == "met" { s.met = number(v) % (1 << BREEDS.len()) }
+        else if key == "met" { s.met = number(v) % (1 << MONSTER_KINDS.len()) }
         else if key == "best" && parts.len() == 2 { s.best.push((parts[1].clone(), number(parts[0]))) }
         else if key == "log" && parts.len() == 6 && s.log.len() < 9 {
             s.log.push(

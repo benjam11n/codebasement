@@ -2,22 +2,22 @@
 namespace codebasement
 
 @derive(Copy, Eq)
-pub enum Screen { Title, Plan, Keys, Guide, Log, Settings, Play, Pause, Tale, Samples }
+pub enum Screen { Title, Plan, Keys, Guide, Log, Settings, Play, Pause, Story, Samples }
 
 /// A selectable entry on a menu screen.
 @derive(Copy, Eq)
-pub enum Item {
+pub enum MenuItem {
     Card, Folder, Github, Samples, Keys, Guide, Log, Settings, Who, Hard, Descend, Music, Effects, Shake, Numbers, Full,
     Turn, Back, Resume, Restart, Quit
 }
 
 /// A menu entry and its bounds in picture pixels. `n` is its index among entries of the same kind.
 pub struct Row {
-    pub item: Item, pub label: str, pub value: str, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub n: u64
+    pub item: MenuItem, pub label: str, pub value: str, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub n: u64
 }
 
 /// A summary of a floor, shown on the plan screen before the run.
-pub struct Story { pub name: str, pub boss: u64, pub form: Form, pub rooms: u64, pub breeds: Vec<Breed> }
+pub struct FloorSummary { pub name: str, pub boss: u64, pub form: Form, pub rooms: u64, pub kinds: Vec<MonsterKind> }
 
 /// The result of a finished run: whether it set a record, and which heroes it unlocked.
 pub struct Tally { pub record: bool, pub heroes: Vec<u64> }
@@ -57,7 +57,7 @@ pub struct App {
     pub asks: Vec<u32>
     pub big_map: bool
     /// The floors of the next run.
-    pub ahead: Vec<Story>
+    pub ahead: Vec<FloorSummary>
     /// The current page of the field guide.
     pub leaf: u64
     /// The seed of the next run.
@@ -120,22 +120,22 @@ priv fn App.look_ahead(mut a: App) {
     let floors = plan(a.run.survey, a.run.traits, LEVELS[a.level], mut dice)
     for i in 0..floors.len() {
         // One monster per room, preferring kinds not shown yet.
-        let breeds: Vec<Breed> = []
-        let spare: Vec<Breed> = []
+        let kinds: Vec<MonsterKind> = []
+        let spare: Vec<MonsterKind> = []
         for q in floors[i].chambers {
             if q.role is .Boss | .Start { continue }
             for p in q.picks {
-                let b = a.run.traits[p].breed
-                if !breeds.contains(b) { breeds.push(b); break }
+                let b = a.run.traits[p].kind
+                if !kinds.contains(b) { kinds.push(b); break }
                 if spare.len() < 4 { spare.push(b) }
             }
         }
-        for b in spare { if breeds.len() < 4 { breeds.push(b) } }
+        for b in spare { if kinds.len() < 4 { kinds.push(b) } }
         a.ahead.push(
-            Story {
+            FloorSummary {
                 name: floors[i].title(), boss: floors[i].boss,
                 form: a.run.form_at(i, floors.len(), floors[i].boss, floors[0].boss), rooms: floors[i].chambers.len(),
-                breeds: move breeds
+                kinds: move kinds
             }
         )
     }
@@ -178,19 +178,19 @@ pub fn App.descend(mut a: App) {
     a.tally = .None
     a.big_map = false
     // Show the intro story before the very first run.
-    a.screen = if a.told || a.save.runs > 0 || a.save.wins > 0 { .Play } else { .Tale }
+    a.screen = if a.told || a.save.runs > 0 || a.save.wins > 0 { .Play } else { .Story }
     a.told = true
     a.from = .Pause
     a.t = 0.0
 }
 
-priv fn row(item: Item, label: str, value: str, x: i32, y: i32, w: i32, h: i32, n: u64) -> Row {
+priv fn row(item: MenuItem, label: str, value: str, x: i32, y: i32, w: i32, h: i32, n: u64) -> Row {
     Row { item, label: label.clone(), value: value.clone(), x, y, w, h, n }
 }
 /// A selectable line of large text.
-priv fn link(item: Item, label: str, x: i32, y: i32) -> Row { row(item, label, "", x, y, span(label), 18, 0) }
+priv fn link(item: MenuItem, label: str, x: i32, y: i32) -> Row { row(item, label, "", x, y, span(label), 18, 0) }
 /// A selectable line of small text.
-priv fn aside(item: Item, label: str, x: i32, y: i32) -> Row {
+priv fn aside(item: MenuItem, label: str, x: i32, y: i32) -> Row {
     row(item, label, "", x, y, label.len().to_i32() * 6 - 1, 9, 0)
 }
 
@@ -209,7 +209,7 @@ pub fn App.waiting(a: App) -> bool {
 
 /// The number of pages of the list on this screen.
 fn App.leaves(a: App) -> u64 {
-    let n = if a.screen == Screen.Samples { a.names.len() } else { BREEDS.len() }
+    let n = if a.screen == Screen.Samples { a.names.len() } else { MONSTER_KINDS.len() }
     std.num.max((n + PER_LEAF - 1) / PER_LEAF, 1)
 }
 
@@ -252,7 +252,7 @@ pub fn App.rows(a: App) -> Vec<Row> {
         .Guide => [aside(.Back, "back", 60, 247), aside(.Turn, a.turn_label(), 390, 247)]
         .Keys => [aside(.Back, "back", 60, 247), aside(.Guide, "Monsters", 372, 247)]
         .Log => [aside(.Back, "back", 60, 247)]
-        .Play | .Tale => []
+        .Play | .Story => []
     }
 }
 
@@ -267,7 +267,7 @@ pub fn App.step(mut a: App, dt: f32, input: Input) -> u32 {
     a.mx = input.mx
     a.my = input.my
     a.pad = input.held & STICK != 0
-    if a.screen == Screen.Tale { return a.tale(dt, press) }
+    if a.screen == Screen.Story { return a.story(dt, press) }
     if a.screen == Screen.Play { return a.play(dt, input, press) }
     if a.sure != a.at { a.sure = 99 }
     let rows = a.rows()
@@ -368,7 +368,7 @@ priv fn App.back(mut a: App) -> u32 {
 priv fn cycle(x: u64, n: u64, up: bool) -> u64 { if up { (x + 1) % n } else { (x + n - 1) % n } }
 
 /// Steps a setting up or down.
-priv fn App.turn(mut a: App, item: Item, up: bool) -> u32 {
+priv fn App.turn(mut a: App, item: MenuItem, up: bool) -> u32 {
     match item {
         .Who => { a.hero = cycle(a.hero, 4, up) }
         .Hard => { a.level = cycle(a.level, 3, up); a.look_ahead() }
@@ -387,7 +387,7 @@ priv fn App.turn(mut a: App, item: Item, up: bool) -> u32 {
     MOVE
 }
 
-fn App.press(mut a: App, item: Item, n: u64) -> u32 {
+fn App.press(mut a: App, item: MenuItem, n: u64) -> u32 {
     match item {
         .Card => { if n == a.which && !a.run.empty { a.go(.Plan) } else { a.asks.push(ASK_LOAD | (n.to_u32() << 8)) } }
         .Keys => { a.go(.Keys) }
@@ -416,7 +416,7 @@ fn App.press(mut a: App, item: Item, n: u64) -> u32 {
         .Restart | .Quit => {
             if a.sure != a.at { a.sure = a.at; return MOVE }
             a.note()
-            if item == Item.Restart { a.descend() } else { a.go(.Plan) }
+            if item == MenuItem.Restart { a.descend() } else { a.go(.Plan) }
         }
         _ => { return 0 }
     }
@@ -435,12 +435,12 @@ priv fn App.note(mut a: App) {
     if a.tally.is_some() { return }
     let tally = Tally { record: false, heroes: [] }
     let had: [bool; 4] = [a.save.open(0), a.save.open(1), a.save.open(2), a.save.open(3)]
-    let r = a.run.stage
+    let r = a.run.phase
     a.save.kills += a.run.kills
     if a.run.flawless { a.save.clean += 1 }
-    let by = if r == Stage.Won {
+    let by = if r == Phase.Won {
         a.run.survey.title(a.run.floor.boss)
-    } else if r != Stage.Dead {
+    } else if r != Phase.Dead {
         "gave up"
     } else if a.run.bang.len() > 0 {
         a.run.bang.clone()
@@ -450,7 +450,7 @@ priv fn App.note(mut a: App) {
     if r is .Won | .Dead {
         tally.record = a.save.record(
             Entry {
-                won: r == Stage.Won, seconds: a.run.time.to_u64(), hero: a.run.hero.ch, level: a.level,
+                won: r == Phase.Won, seconds: a.run.time.to_u64(), hero: a.run.hero.ch, level: a.level,
                 project: a.run.name.clone(), by
             }
         )
@@ -461,7 +461,7 @@ priv fn App.note(mut a: App) {
 }
 
 priv fn App.play(mut a: App, dt: f32, input: Input, press: u32) -> u32 {
-    let over = a.run.stage is .Dead | .Won
+    let over = a.run.phase is .Dead | .Won
     if press & BACK != 0 {
         if over { a.go(.Plan); return PRESS }
         a.go(.Pause)
@@ -471,12 +471,12 @@ priv fn App.play(mut a: App, dt: f32, input: Input, press: u32) -> u32 {
     if over {
         a.note()
         // Show the ending scene, unless it has been seen before.
-        if a.run.stage == Stage.Won && a.run.t > 1.8 && a.run.t < DAYLIGHT && press & (FIRE | DASH | ENTER) != 0 {
+        if a.run.phase == Phase.Won && a.run.t > 1.8 && a.run.t < DAYLIGHT && press & (FIRE | DASH | ENTER) != 0 {
             a.run.t = DAYLIGHT
             return PRESS
         }
         // Wait a moment, so a player who is still shooting sees the result.
-        let wait = if a.run.stage == Stage.Won { DAYLIGHT + 1.2 } else { 1.4 }
+        let wait = if a.run.phase == Phase.Won { DAYLIGHT + 1.2 } else { 1.4 }
         if a.run.t > wait && press & (FIRE | DASH | ENTER) != 0 {
             a.descend()
             return PRESS
@@ -488,7 +488,7 @@ priv fn App.play(mut a: App, dt: f32, input: Input, press: u32) -> u32 {
 }
 
 /// The intro story. Any key skips ahead.
-priv fn App.tale(mut a: App, dt: f32, press: u32) -> u32 {
+priv fn App.story(mut a: App, dt: f32, press: u32) -> u32 {
     if a.t > TOLD || (a.t > 0.3 && press & (FIRE | DASH | ENTER | BACK) != 0) {
         a.screen = .Play
         a.t = 0.0
@@ -505,7 +505,7 @@ priv fn App.tale(mut a: App, dt: f32, press: u32) -> u32 {
 /// Shows one new monster's introduction at a time.
 priv fn App.introduce(mut a: App, dt: f32) {
     a.hello -= dt
-    if a.hello > 0.0 || a.run.stage != Stage.Play || a.run.beasts.is_empty() { return }
+    if a.hello > 0.0 || a.run.phase != Phase.Play || a.run.monsters.is_empty() { return }
     // Health is explained first.
     if !a.taught {
         a.taught = true
@@ -515,15 +515,15 @@ priv fn App.introduce(mut a: App, dt: f32) {
             return
         }
     }
-    for b in a.run.beasts {
+    for b in a.run.monsters {
         if b.age < -0.3 || b.made_by > 0 || b.copy > 0 { continue }
         let bit: u64 = 1
-        for k in BREEDS { if k == b.traits.breed { break }; bit *= 2 }
+        for k in MONSTER_KINDS { if k == b.traits.kind { break }; bit *= 2 }
         if a.save.met & bit != 0 { continue }
         a.save.met |= bit
         a.hello = 3.2
-        let (own, id) = (b.traits.breed.colour(), b.id)
-        a.run.tell("${b.traits.breed.name()}: ${b.traits.breed.habit()}")
+        let (own, id) = (b.traits.kind.colour(), b.id)
+        a.run.tell("${b.traits.kind.name()}: ${b.traits.kind.behaviour()}")
         a.run.tint = own
         a.run.about = id
         return

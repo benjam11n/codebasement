@@ -83,7 +83,7 @@ test "a corrupted save still starts the game and writes a readable save" {
     for text in bad {
         let once = Save.read(text)
         assert once.music <= 10 && once.effects <= 10 && once.level <= 2
-        assert once.open(once.hero) && once.known() <= BREEDS.len()
+        assert once.open(once.hero) && once.known() <= MONSTER_KINDS.len()
         assert Save.read(once.write()).write() == once.write()
         let a = yard()
         a.restore(text)
@@ -96,7 +96,7 @@ test "a corrupted save still starts the game and writes a readable save" {
         a.descend()
         a.run.kills = 5
         a.run.flawless = true
-        a.run.stage = .Won
+        a.run.phase = .Won
         a.run.t = 20.0
         let _ = a.step(0.016, Input { held: 0, mx: 0.0, my: 0.0 })
         assert a.tally.is_some()
@@ -124,10 +124,10 @@ test "menu entries open the right screens" {
     a.go(.Plan)
     let _ = tap(mut a, ENTER)
     // The story shows on the first run. A key skips it, but the press that started the run does not.
-    assert a.screen == Screen.Tale
+    assert a.screen == Screen.Story
     a.t = 1.0
     let _ = tap(mut a, ENTER)
-    assert a.screen == Screen.Play && a.run.stage == Stage.Descend
+    assert a.screen == Screen.Play && a.run.phase == Phase.Descend
     let _ = tap(mut a, BACK)
     assert a.screen == Screen.Pause
     let _ = tap(mut a, DOWN)
@@ -159,7 +159,7 @@ test "giving up a run needs confirmation" {
 test "the intro story ends on its own and only plays once" {
     let a = yard()
     a.descend()
-    assert a.screen == Screen.Tale
+    assert a.screen == Screen.Story
     for _ in 0..600u64 { let _ = a.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 }) }
     assert a.screen == Screen.Play
     a.descend()
@@ -207,9 +207,9 @@ test "every project is reachable in a long project list" {
     let _ = a.press(.Samples, 0)
     assert a.rows()[a.at].label == "yard"
     for _ in 0..3u64 {
-        for q in a.rows() { if q.item == Item.Card { seen.push(q.n) } }
+        for q in a.rows() { if q.item == MenuItem.Card { seen.push(q.n) } }
         let _ = a.press(.Turn, 0)
-        assert a.rows()[a.at].item == Item.Turn
+        assert a.rows()[a.at].item == MenuItem.Turn
     }
     assert seen.len() == 12 && a.leaf == 0
     for i in 0..12u64 { assert seen[i] == i }
@@ -253,7 +253,7 @@ test "each monster kind is introduced once" {
     let a = yard()
     a.told = true
     a.descend()
-    a.run.stage = .Play
+    a.run.phase = .Play
     a.run.fresh = 1.0
     a.taught = true
     a.run.spawn_at(0, Point { x: 300.0, y: 300.0 }, 0, 0.0)
@@ -280,7 +280,7 @@ test "floors with the same name get distinct labels" {
     let form = a.ahead[0].form
     a.ahead = []
     for n in ["src/utils", "src/utils", "src/core", "test/core"] {
-        a.ahead.push(Story { name: n.clone(), boss: 0, form, rooms: 3, breeds: [] })
+        a.ahead.push(FloorSummary { name: n.clone(), boss: 0, form, rooms: 3, kinds: [] })
     }
     assert a.label_of(0) == "utils 1" && a.label_of(1) == "utils 2"
     assert a.label_of(2) == "src/core" && a.label_of(3) == "test/core"
@@ -302,7 +302,7 @@ test "every screen draws at any picture size" {
     let out: Vec<u32> = Vec.filled(145000, 0u32)
     for s in [
         Screen.Title, Screen.Samples, Screen.Plan, Screen.Keys, Screen.Guide, Screen.Log, Screen.Settings, Screen.Pause,
-        Screen.Tale, Screen.Play
+        Screen.Story, Screen.Play
     ] {
         a.screen = s
         a.t = 3.0
@@ -310,9 +310,9 @@ test "every screen draws at any picture size" {
         assert out[0] == NIGHT && out[72250] != 0
     }
     a.descend()
-    for q in [Stage.Descend, Stage.Play, Stage.Dead, Stage.Won] {
+    for q in [Phase.Descend, Phase.Play, Phase.Dead, Phase.Won] {
         for t in [0.1f32, 1.0, 3.0, 6.0, 9.0] {
-            a.run.stage = q
+            a.run.phase = q
             a.run.t = t
             a.big_map = true
             c.draw(mut a, mut out.items.slice_mut(0, 145000))
@@ -325,7 +325,7 @@ test "run results stay on screen" {
     a.told = true
     a.descend()
     a.tally = .Some(Tally { record: true, heroes: [1, 3] })
-    a.run.stage = .Won
+    a.run.phase = .Won
     a.run.t = 20.0
     let c = Painter.new(480, 270)
     let first: Vec<u32> = Vec.filled(129600, 0u32)
@@ -348,12 +348,12 @@ test "a whole run draws without errors" {
     a.descend()
     a.run.bot.on = true
     let i: u64 = 0
-    while i < 9000 && !(a.run.stage is .Dead | .Won) {
+    while i < 9000 && !(a.run.phase is .Dead | .Won) {
         let _ = a.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 })
         if i % 40 == 0 { c.draw(mut a, mut out.items.slice_mut(0, 129600)) }
         i += 1
     }
-    assert a.run.stage is .Dead | .Won
+    assert a.run.phase is .Dead | .Won
 }
 
 test "sound levels are in range" {

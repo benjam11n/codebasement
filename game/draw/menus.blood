@@ -18,7 +18,7 @@ priv fn Painter.word(mut c: Painter, q: Row, on: bool) {
 fn Painter.black(mut c: Painter) { for p in mut c.page { p = INK } }
 
 /// The monster shown on each sample project's card.
-const FACES: [Breed; 4] = [Breed.Listener, Breed.Splitter, Breed.Brute, Breed.Spiker]
+const FACES: [MonsterKind; 4] = [MonsterKind.Listener, MonsterKind.Splitter, MonsterKind.Brute, MonsterKind.Spiker]
 
 /// The game's logo. Its letters drop into place.
 priv fn Painter.logo(mut c: Painter, y: i32, t: f32) {
@@ -35,7 +35,7 @@ priv fn Painter.logo(mut c: Painter, y: i32, t: f32) {
 }
 
 /// Monsters wandering in the title room.
-const LOITER: [Breed; 6] = [Breed.Listener, Breed.Getter, Breed.Timer, Breed.Splitter, Breed.Brute, Breed.Grunt]
+const LOITER: [MonsterKind; 6] = [.Listener, .Getter, .Timer, .Splitter, .Brute, .Grunt]
 
 /// The title screen: the first room, at the same scale as in a run, with the player, a hatch and monsters.
 fn Painter.title(mut c: Painter, a: App) {
@@ -102,7 +102,7 @@ fn Painter.samples(mut c: Painter, a: App) {
     for i in 0..rows.len() {
         let on = i == a.at
         let (x, y, w, h) = (rows[i].x, rows[i].y, rows[i].w, rows[i].h)
-        if rows[i].item != Item.Card { c.word(rows[i], on); continue }
+        if rows[i].item != MenuItem.Card { c.word(rows[i], on); continue }
         let k = rows[i].n % 4
         if on {
             smudge(mut c.page, c.size, x, y, w, h, CRIMSON)
@@ -153,8 +153,8 @@ priv fn Painter.slice(mut c: Painter, a: App, i: u64, y: i32, ex: i32, ey: i32) 
     fill(mut c.page, c.size, 0, y + 49, SW, 90, INK, 1.0)
     fill(mut c.page, c.size, 0, y - 3, x0, 60, INK, 1.0)
     fill(mut c.page, c.size, x0 + w, y - 3, SW - x0 - w, 60, INK, 1.0)
-    for k in 0..std.num.min(a.ahead[i].breeds.len(), 4) {
-        let b = a.ahead[i].breeds[k]
+    for k in 0..std.num.min(a.ahead[i].kinds.len(), 4) {
+        let b = a.ahead[i].kinds[k]
         let x = x0 + 24 + k.to_i32() * 34
         oval(mut c.page, c.size, x.to_f32(), (y + 44).to_f32(), 8.0, 2.0, INK, 0.5)
         let m = calm(ex, ey, a.clock + k.to_f32() * 1.7 + i.to_f32())
@@ -290,12 +290,12 @@ fn Painter.settings(mut c: Painter, a: App) {
     let rows = a.rows()
     for i in 0..rows.len() {
         let on = i == a.at
-        if rows[i].item == Item.Back { c.word(rows[i], on); continue }
+        if rows[i].item == MenuItem.Back { c.word(rows[i], on); continue }
         let (x, y, w) = (rows[i].x, rows[i].y, rows[i].w)
         if on { fill(mut c.page, c.size, x - 8, y, w + 16, rows[i].h, SOOT, 1.0) }
         tell(mut c.page, c.size, x, y + 5, rows[i].label, if on { SNOW } else { FOG })
         if rows[i].item is .Music | .Effects {
-            let n = if rows[i].item == Item.Music { a.save.music } else { a.save.effects }
+            let n = if rows[i].item == MenuItem.Music { a.save.music } else { a.save.effects }
             for k in 0..10u64 {
                 fill(
                     mut c.page, c.size, x + w - 100 + k.to_i32() * 10, y + 5, 7, 13, if k < n { CRIMSON } else { DUSK },
@@ -312,8 +312,8 @@ fn Painter.guide(mut c: Painter, a: App) {
     if a.from == Screen.Pause { c.veil(INK, 0.97) } else { c.black() }
     for k in 0..PER_LEAF {
         let i = a.leaf * PER_LEAF + k
-        if i >= BREEDS.len() { break }
-        let b = BREEDS[i]
+        if i >= MONSTER_KINDS.len() { break }
+        let b = MONSTER_KINDS[i]
         let y = 20 + k.to_i32() * 43
         let known = a.save.knows(i)
         if !known { fill(mut c.page, c.size, 56, y - 4, 50, 38, INK, 1.0) }
@@ -339,11 +339,11 @@ fn Painter.guide(mut c: Painter, a: App) {
         )
         ends(mut c.page, c.size, 420, y + 5, b.cause(), DUST)
         say(
-            mut c.page, c.size, 114, y + 20, if known { b.habit() } else { "you have not met yet" },
+            mut c.page, c.size, 114, y + 20, if known { b.behaviour() } else { "you have not met yet" },
             if known { SNOW } else { CLAY }
         )
     }
-    mid(mut c.page, c.size, SW / 2, 247, "met ${a.save.known()} of ${BREEDS.len()}", DUST)
+    mid(mut c.page, c.size, SW / 2, 247, "met ${a.save.known()} of ${MONSTER_KINDS.len()}", DUST)
     let rows = a.rows()
     for i in 0..rows.len() { c.word(rows[i], i == a.at) }
 }
@@ -418,7 +418,7 @@ priv fn Painter.earned(mut c: Painter, t: Tally) {
 
 /// The result of a run, won or lost.
 fn Painter.ending(mut c: Painter, a: App) {
-    let won = a.run.stage == Stage.Won
+    let won = a.run.phase == Phase.Won
     let t = if won { ease(DAYLIGHT - 0.3, DAYLIGHT, a.run.t) } else { ease(0.6, 1.1, a.run.t) }
     if won && a.run.t > 1.4 && a.run.t < DAYLIGHT {
         if a.run.t < 1.8 { c.veil(INK, ease(1.4, 1.8, a.run.t)) } else { c.daylight(a) }
@@ -445,8 +445,8 @@ fn Painter.ending(mut c: Painter, a: App) {
             } else if b == a.run.floor.boss {
                 "got you, all ${a.run.survey.blocks[b].lines()} lines of it"
             } else {
-                let q = a.run.traits[b].breed
-                "${q.name()}: ${q.habit()}"
+                let q = a.run.traits[b].kind
+                "${q.name()}: ${q.behaviour()}"
             },
             DUST
         )
@@ -464,7 +464,7 @@ fn Painter.ending(mut c: Painter, a: App) {
     if !won && b == a.run.floor.boss {
         effigy(mut c.page, c.size, a.run.form(), 40, 176, look.tx, look.ty, a.clock, blinks(a.clock, 0.0))
     } else if !won && a.run.bang.len() == 0 {
-        let q = a.run.traits[b].breed
+        let q = a.run.traits[b].kind
         toy(mut c.page, c.size, q, 40, 176, 14, q.colour(), look)
     } else if won {
         figure(mut c.page, c.size, 40, 194, a.run.hero, 0.0, SNOW, 3)

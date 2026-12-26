@@ -120,12 +120,13 @@ test "floors are folders, rooms are files, doors are imports" {
 test "code traits decide monster kinds 1 to 10" {
     let s = survey_of(zoo())
     let t = assign_traits(s)
-    for (name, breed) in [
-        ("branch", Breed.Spiker), ("spin", Breed.Roller), ("load", Breed.Blinker), ("careful", Breed.Warden),
-        ("walk", Breed.Splitter), ("forgotten", Breed.Ghost), ("many", Breed.Sniper), ("everything", Breed.Brute)
+    for (name, kind) in [
+        ("branch", MonsterKind.Spiker), ("spin", MonsterKind.Roller), ("load", MonsterKind.Blinker),
+        ("careful", MonsterKind.Warden), ("walk", MonsterKind.Splitter), ("forgotten", MonsterKind.Ghost),
+        ("many", MonsterKind.Sniper), ("everything", MonsterKind.Brute)
     ] {
         let seen = false
-        for b in 0..s.blocks.len() { if s.blocks[b].name == name { seen = true; assert t[b].breed == breed } }
+        for b in 0..s.blocks.len() { if s.blocks[b].name == name { seen = true; assert t[b].kind == kind } }
         assert seen
     }
 }
@@ -134,17 +135,17 @@ test "code traits decide monster kinds 1 to 10" {
 priv fn one_function(code: str) -> codemap.Survey {
     survey_of("\x01a.ts\n$code\nexport function other(a) {\n  let b = 1\n  return one(b)\n}\nother(1)\n")
 }
-priv fn breed_of(s: codemap.Survey, name: str) -> Breed {
+priv fn kind_of(s: codemap.Survey, name: str) -> MonsterKind {
     let t = assign_traits(s)
-    for b in 0..s.blocks.len() { if s.blocks[b].name == name { return t[b].breed } }
+    for b in 0..s.blocks.len() { if s.blocks[b].name == name { return t[b].kind } }
     .Grunt
 }
 
 test "code traits decide monster kinds 11 to 20" {
-    for (code, breed) in [
-        ("export function one(a) {\n  console.log(a)\n  return a\n}", Breed.Logger),
-        ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", Breed.Timer),
-        ("export function one(a) {\n  throw a\n  return a\n}", Breed.Thrower),
+    for (code, kind) in [
+        ("export function one(a) {\n  console.log(a)\n  return a\n}", MonsterKind.Logger),
+        ("export function one(a) {\n  setTimeout(a, 100)\n  return a\n}", MonsterKind.Timer),
+        ("export function one(a) {\n  throw a\n  return a\n}", MonsterKind.Thrower),
         (
             """
             export function createOne(a) {
@@ -156,40 +157,40 @@ test "code traits decide monster kinds 11 to 20" {
               return createOne(c)
             }
             """,
-            Breed.Builder
+            MonsterKind.Builder
         ),
-        ("export function one(a) {\n  switch (a) {\n  default: return 1\n  }\n}", Breed.Switcher),
-        ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", Breed.Getter),
-        ("export function one(a) {\n  let c = a.replace(/x+/g, '')\n  return c\n}", Breed.Regex)
+        ("export function one(a) {\n  switch (a) {\n  default: return 1\n  }\n}", MonsterKind.Switcher),
+        ("export function getOne(a) {\n  let c = a\n  return c\n}\ngetOne(1)", MonsterKind.Getter),
+        ("export function one(a) {\n  let c = a.replace(/x+/g, '')\n  return c\n}", MonsterKind.Regex)
     ] {
         let s = one_function(code)
-        let name = match breed { .Builder => "createOne", .Getter => "getOne", _ => "one" }
-        assert breed_of(s, name) == breed
+        let name = match kind { .Builder => "createOne", .Getter => "getOne", _ => "one" }
+        assert kind_of(s, name) == kind
     }
     // `text.match` is not a switch statement.
     let method_call = one_function("export function one(a) {\n  let c = a.match(b)\n  return c\n}")
-    assert breed_of(method_call, "one") != Breed.Switcher
+    assert kind_of(method_call, "one") != MonsterKind.Switcher
 }
 
 test "functions differing only in names are copies" {
     let body = "(a) {\n  let q = a\n  q = q + 1\n  q = q * 2\n  return q\n}\n"
     let renamed = body.replace("q", "other").replace("2", "7")
     let s = survey_of("\x01a.ts\nexport function first${body}export function second${renamed}first(second(1))\n")
-    assert breed_of(s, "first") == Breed.Copycat && breed_of(s, "second") == Breed.Copycat
+    assert kind_of(s, "first") == MonsterKind.Copycat && kind_of(s, "second") == MonsterKind.Copycat
 }
 
 test "every monster kind and item works in a fight" {
-    for k in 0..BREEDS.len() {
+    for k in 0..MONSTER_KINDS.len() {
         let r = Run.new(std.bytes.of_str(zoo()), "small", 3)
-        r.stage = .Play
+        r.phase = .Play
         r.floor.chambers[0].done = false
         for i in 0..3u64 {
             r.spawn_at(0, Point { x: 500.0 + i.to_f32() * 180.0, y: 300.0 }, 0, 0.0)
-            r.beasts[i].traits.breed = BREEDS[k]
+            r.monsters[i].traits.kind = MONSTER_KINDS[k]
         }
         r.crown(1)
         for e in 0..PLAIN.len() {
-            if e % BREEDS.len() == k {
+            if e % MONSTER_KINDS.len() == k {
                 for i in 0..r.shelf.len() { if r.shelf[i].gives == PLAIN[e] { r.take(i); break } }
             }
         }
@@ -199,7 +200,7 @@ test "every monster kind and item works in a fight" {
         r.me.hearts = 50
         for _ in 0..1500u64 { let _ = r.step(1.0 / 60.0, Input { held: 0, mx: 0.0, my: 0.0 }) }
         assert std.f32.abs(r.me.x - MID_X) < 700.0 && std.f32.abs(r.me.y - MID_Y) < 400.0
-        assert r.beasts.len() < 16 && r.pools.len() < 100
+        assert r.monsters.len() < 16 && r.pools.len() < 100
     }
 }
 
@@ -247,7 +248,7 @@ fn block_named(s: codemap.Survey, name: str) -> u64 {
 /// A started run in its first room, with no monsters.
 fn quiet_run(source: str) -> Run {
     let r = Run.new(std.bytes.of_str(source).view_of(), "test", 3)
-    r.stage = .Play
+    r.phase = .Play
     r.fresh = 1.0
     r
 }
@@ -255,8 +256,9 @@ fn quiet_run(source: str) -> Run {
 test "event handlers become Listeners" {
     let s = survey_of(CLICKS)
     let t = assign_traits(s)
-    assert t[block_named(s, "onClick")].breed == Breed.Listener && t[block_named(s, "main")].breed == Breed.Listener
-    assert t[block_named(s, "plain")].breed == Breed.Grunt
+    assert t[block_named(s, "onClick")].kind == MonsterKind.Listener
+    assert t[block_named(s, "main")].kind == MonsterKind.Listener
+    assert t[block_named(s, "plain")].kind == MonsterKind.Grunt
 }
 
 test "a Listener only moves while the player looks away" {
@@ -264,11 +266,11 @@ test "a Listener only moves while the player looks away" {
     let who = block_named(r.survey, "onClick")
     r.spawn_at(who, Point { x: MID_X + 160.0, y: r.me.y }, 0, 0.0)
     for _ in 0..40u64 { let _ = r.step(0.0166, Input { held: 0, mx: MID_X + 300.0, my: r.me.y }) }
-    let there = r.beasts[0].x
+    let there = r.monsters[0].x
     for _ in 0..30u64 { let _ = r.step(0.0166, Input { held: 0, mx: MID_X + 300.0, my: r.me.y }) }
-    assert std.f32.abs(r.beasts[0].x - there) < 1.0
+    assert std.f32.abs(r.monsters[0].x - there) < 1.0
     for _ in 0..40u64 { let _ = r.step(0.0166, Input { held: 0, mx: MID_X - 300.0, my: r.me.y }) }
-    assert r.beasts[0].x < there - 15.0
+    assert r.monsters[0].x < there - 15.0
 }
 
 test "a monster dies once, and is removed while time is frozen" {
@@ -278,7 +280,7 @@ test "a monster dies once, and is removed while time is frozen" {
     assert r.hit(0, 999.0, 0.0, 0.0, false) == 0 && r.kills == 1
     r.still = 3.0
     let _ = r.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 })
-    assert r.beasts.is_empty()
+    assert r.monsters.is_empty()
 }
 
 test "a dying boss can't kill the player, and a dead player can't win" {
@@ -289,9 +291,9 @@ test "a dying boss can't kill the player, and a dead player can't win" {
     let hearts = r.me.hearts
     r.me.safe = 0.0
     assert r.harm(0, 0.0, 0.0) == 0 && r.me.hearts == hearts
-    r.stage = .Dead
+    r.phase = .Dead
     for _ in 0..300u64 { let _ = r.step(0.0166, Input { held: 0, mx: 0.0, my: 0.0 }) }
-    assert r.boss.is_none() && r.stage == Stage.Dead
+    assert r.boss.is_none() && r.phase == Phase.Dead
 }
 
 test "a new run starts clean" {
@@ -325,11 +327,11 @@ test "a bot-played run finishes" {
             r.begin(seed, HEROES[seed % 4], LEVELS[seed % 3])
             r.bot.on = true
             let i: u64 = 0
-            while i < 60 * 1200 && r.stage != Stage.Dead && r.stage != Stage.Won {
+            while i < 60 * 1200 && r.phase != Phase.Dead && r.phase != Phase.Won {
                 let _ = r.step(1.0 / 60.0, Input { held: 0, mx: 0.0, my: 0.0 })
                 i += 1
             }
-            assert r.stage == Stage.Dead || r.stage == Stage.Won
+            assert r.phase == Phase.Dead || r.phase == Phase.Won
             assert r.kills > 0
         }
     }

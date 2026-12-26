@@ -21,7 +21,7 @@ pub fn app_menu(handle: u64) -> u32 {
     let .Some(m) = std.hot.try_box_take<Machine>(handle) else { return 0 }
     let x: u32 = match m.app.screen {
         .Title => 0, .Guide => 1, .Log => 2, .Settings => 3, .Play => 4, .Pause => 5, .Plan => 6, .Keys => 7,
-        .Tale => 8, .Samples => 9,
+        .Story => 8, .Samples => 9,
     }
     std.hot.box_put<Machine>(handle, move m)
     x

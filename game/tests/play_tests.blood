@@ -12,7 +12,7 @@ priv fn arena() -> Run {
     r.floor.chambers[0].done = false
     let who = block_named(r.survey, "plain")
     for x in [-190.0f32, 190.0, 260.0] { r.spawn_at(who, Point { x: r.me.x + x, y: r.me.y - 60.0 }, 0, 0.0) }
-    for b in mut r.beasts { b.hp = 100.0; b.full = 100.0 }
+    for b in mut r.monsters { b.hp = 100.0; b.full = 100.0 }
     r
 }
 
@@ -20,7 +20,7 @@ priv fn arena() -> Run {
 priv fn use_it(mut r: Run, t: Tool) {
     r.tool = t
     r.charge = t.needs()
-    let _ = r.step(TICK, Input { held: USE, mx: r.beasts[0].x, my: r.beasts[0].y })
+    let _ = r.step(TICK, Input { held: USE, mx: r.monsters[0].x, my: r.monsters[0].y })
     assert r.charge == 0
 }
 
@@ -30,20 +30,20 @@ priv fn abroad() -> str {
     s.replace("biggest", "самый_большой").replace("return 1", "return '👾 你好' // TODO: здесь темно и тихо")
 }
 
-priv fn hurt(r: Run) -> f32 { let sum: f32 = 0.0; for b in r.beasts { sum += 100.0 - b.hp }; sum }
+priv fn hurt(r: Run) -> f32 { let sum: f32 = 0.0; for b in r.monsters { sum += 100.0 - b.hp }; sum }
 
 /// Invariants that must hold at every frame.
 priv fn check_invariants(a: App) {
     let r = a.run
     assert r.me.hearts <= r.me.most && r.me.most <= 10
-    assert (r.me.hearts == 0) == (r.stage == Stage.Dead)
+    assert (r.me.hearts == 0) == (r.phase == Phase.Dead)
     // NaN is not equal to itself.
     assert r.me.x == r.me.x && r.me.y == r.me.y
     assert std.f32.abs(r.me.x - MID_X) < 700.0 && std.f32.abs(r.me.y - MID_Y) < 400.0
-    for b in r.beasts {
+    for b in r.monsters {
         assert b.x == b.x && b.y == b.y && std.f32.abs(b.x - MID_X) < 900.0 && std.f32.abs(b.y - MID_Y) < 600.0
     }
-    assert r.beasts.len() < 60 && r.darts.len() < 1500 && r.sparks.len() < 1500
+    assert r.monsters.len() < 60 && r.darts.len() < 1500 && r.sparks.len() < 1500
     assert r.pools.len() < 120 && r.pips.len() < 200
     assert r.room < r.floor.chambers.len() && r.charge <= r.tool.needs()
     let rows = a.rows()
@@ -77,7 +77,7 @@ test "random input never breaks invariants" {
                 a.run.bot.on = dice.roll() < 0.6
             }
             // Refill hearts now and then, or the run ends too soon.
-            if i % 300 == 0 && a.run.stage == Stage.Play { a.run.me.hearts = a.run.me.most }
+            if i % 300 == 0 && a.run.phase == Phase.Play { a.run.me.hearts = a.run.me.most }
             let _ = a.step([0.004f32, 0.016, 0.034][dice.pick(3)], Input { held, mx, my })
             a.asks.clear()
             check_invariants(a)
@@ -92,7 +92,7 @@ test "every boss can be beaten and opens the hatch" {
         r.begin(5, hero, .Senior)
         let forms: Vec<Form> = []
         for depth in 0..r.floors.len() {
-            r.stage = .Play
+            r.phase = .Play
             for k in 0..r.floor.chambers.len() { if r.floor.chambers[k].role == Role.Boss { r.room = k } }
             r.summon_boss()
             if r.boss is .Some(b) { assert !forms.contains(b.form); forms.push(b.form) }
@@ -107,10 +107,10 @@ test "every boss can be beaten and opens the hatch" {
             }
             assert r.boss.is_none()
             if depth + 1 < r.floors.len() {
-                assert r.stage == Stage.Play && r.hatch().is_some()
+                assert r.phase == Phase.Play && r.hatch().is_some()
                 r.go_down()
             } else {
-                assert r.stage == Stage.Won
+                assert r.phase == Phase.Won
             }
         }
         assert forms.len() == 3
@@ -131,28 +131,28 @@ test "every command has its effect" {
 
     r = arena()
     use_it(mut r, .Remove)
-    for b in r.beasts { assert b.hp < 100.0 }
+    for b in r.monsters { assert b.hp < 100.0 }
 
     r = arena()
     use_it(mut r, .Sleep)
-    let was = r.beasts[0].x
+    let was = r.monsters[0].x
     wait(mut r, 120)
-    assert r.beasts[0].x == was
+    assert r.monsters[0].x == was
     wait(mut r, 120)
-    assert r.beasts[0].x != was
+    assert r.monsters[0].x != was
 
     r = arena()
     use_it(mut r, .Kill)
-    assert r.beasts.len() == 2 && r.kills == 1
+    assert r.monsters.len() == 2 && r.kills == 1
 
     r = arena()
     use_it(mut r, .Bisect)
-    for b in r.beasts { assert std.f32.abs(b.hp - 50.0) < 1.0 }
+    for b in r.monsters { assert std.f32.abs(b.hp - 50.0) < 1.0 }
 
     r = arena()
-    let near = std.f32.abs(r.beasts[0].x - r.me.x)
+    let near = std.f32.abs(r.monsters[0].x - r.me.x)
     use_it(mut r, .Push)
-    assert std.f32.abs(r.beasts[0].x - r.me.x) > near + 50.0
+    assert std.f32.abs(r.monsters[0].x - r.me.x) > near + 50.0
 
     r = arena()
     use_it(mut r, .Chmod)
@@ -178,8 +178,8 @@ test "every command has its effect" {
     use_it(mut blamed, .Blame)
     for r2 in 0..40u64 {
         let _ = r2
-        let _ = plain.step(TICK, Input { held: FIRE, mx: plain.beasts[0].x, my: plain.beasts[0].y })
-        let _ = blamed.step(TICK, Input { held: FIRE, mx: blamed.beasts[0].x, my: blamed.beasts[0].y })
+        let _ = plain.step(TICK, Input { held: FIRE, mx: plain.monsters[0].x, my: plain.monsters[0].y })
+        let _ = blamed.step(TICK, Input { held: FIRE, mx: blamed.monsters[0].x, my: blamed.monsters[0].y })
     }
     assert hurt(plain) > 0.0 && hurt(blamed) > hurt(plain) * 1.3
 
@@ -239,10 +239,10 @@ test "a hit costs one heart, followed by invulnerability" {
     r.me.lives = 1
     r.me.safe = 0.0
     let _ = r.harm(0, 0.0, 0.0)
-    assert r.stage == Stage.Play && r.me.hearts == 1 && r.me.lives == 0
+    assert r.phase == Phase.Play && r.me.hearts == 1 && r.me.lives == 0
     r.me.safe = 0.0
     let _ = r.harm(0, 0.0, 0.0)
-    assert r.stage == Stage.Dead
+    assert r.phase == Phase.Dead
 }
 
 test "shop items need enough tokens" {

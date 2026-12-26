@@ -21,7 +21,7 @@ priv fn Painter.typing(mut c: Painter, y: i32, text: str, n: u64, colour: u32) {
 }
 
 /// The intro: "It worked yesterday." The player, a hatch in the floor, and something down there.
-fn Painter.tale(mut c: Painter, a: App) {
+fn Painter.story(mut c: Painter, a: App) {
     c.black()
     let t = a.t
     let lines: [str; 3] = [

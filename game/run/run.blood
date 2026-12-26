@@ -2,8 +2,9 @@
 /// Nothing here draws.
 namespace codebasement
 
+/// Where a run is: arriving on a floor, playing, the boss introduction, or over.
 @derive(Copy, Eq)
-pub enum Stage { Descend, Play, Versus, Dead, Won }
+pub enum Phase { Descend, Play, Versus, Dead, Won }
 
 @derive(Copy)
 pub struct Player {
@@ -69,7 +70,7 @@ pub struct Run {
     /// The project had nothing to build a floor from.
     pub empty: bool
     pub name: str
-    pub shelf: Vec<Loot>
+    pub shelf: Vec<Item>
     pub owned: Vec<u64>
     pub gives: Vec<Effect>
     pub kit: Kit
@@ -79,7 +80,7 @@ pub struct Run {
     pub charge: u64
     pub me: Player
     pub room: u64
-    pub beasts: Vec<Beast>
+    pub monsters: Vec<Monster>
     /// Monsters that spawn when most of the first wave is dead.
     pub later: Vec<u64>
     pub boss: Option<Boss>
@@ -92,7 +93,7 @@ pub struct Run {
     /// Where monsters just died, until their stain is drawn on the floor.
     pub stains: Vec<Point>
     pub gifts: Vec<Gift>
-    pub stage: Stage
+    pub phase: Phase
     pub t: f32
     pub clock: f32
     pub time: f32
@@ -176,15 +177,15 @@ pub fn Run.new(source: [u8], name: str, seed: u64) -> Run {
 
 /// An empty run.
 priv fn Run.blank(
-    move survey: codemap.Survey, move traits: Vec<Traits>, move shelf: Vec<Loot>, style: Style, move name: str,
+    move survey: codemap.Survey, move traits: Vec<Traits>, move shelf: Vec<Item>, style: Style, move name: str,
     hero: Hero, level: Level, seed: u64
 ) -> Run {
     Run {
         survey, traits, floor: no_floor(), floors: [], depth: 0, empty: true, name, shelf, owned: [], gives: [],
         kit: Kit.of(hero, []), hero, level,
-        tool: hero.tool, charge: hero.tool.needs(), me: fresh_player(hero, level), room: 0, beasts: [], later: [],
+        tool: hero.tool, charge: hero.tool.needs(), me: fresh_player(hero, level), room: 0, monsters: [], later: [],
         boss: .None, darts: [], flecks: [], sparks: [], rings: [], puffs: [], pips: [], stains: [], gifts: [],
-        stage: .Play, t: 0.0, clock: 0.0, time: 0.0, rooms: 0, clean: 0, came: 0, praise: 0.0, glee: 0.0, idle: 0.0,
+        phase: .Play, t: 0.0, clock: 0.0, time: 0.0, rooms: 0, clean: 0, came: 0, praise: 0.0, glee: 0.0, idle: 0.0,
         pad: false, ear: MID_X, tone: 1.0, ping: 1.0, chain: 0, chained: 0.0, kills: 0, wounds: 0, before: 0,
         flawless: false, shake: 0.0, flash: 0.0, freeze: 0.0, slow: 0.0, still: 0.0, force: 0.0, twin: 0.0,
         blamed: false, hush: 0.0, pools: [], tosses: [], fired: 0, born: 0, scald: 0.0, relay: 0.0, turn: 0,
@@ -225,7 +226,7 @@ pub fn Run.begin(mut r: Run, seed: u64, hero: Hero, level: Level) {
     r.pride = 0.0
     r.saying = 0.0
     r.arrive()
-    r.stage = .Descend
+    r.phase = .Descend
 }
 
 /// Places the player at the floor's start.
@@ -260,7 +261,7 @@ fn Run.go_down(mut r: Run) {
     r.depth = to
     r.pride = 0.0
     r.arrive()
-    r.stage = .Descend
+    r.phase = .Descend
     r.t = 0.0
 }
 
@@ -274,7 +275,7 @@ fn Run.clear_room(mut r: Run) {
     r.pips = []
     r.stains = []
     r.gifts = []
-    r.beasts = []
+    r.monsters = []
     r.later = []
     r.boss = .None
     r.steps = []
@@ -311,9 +312,9 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
         dt_real * 0.06
     } else if r.slow > 0.0 {
         dt_real * 0.38
-    } else if r.stage == Stage.Won && r.t < 1.6 {
+    } else if r.phase == Phase.Won && r.t < 1.6 {
         dt_real * 0.35
-    } else if r.stage == Stage.Dead {
+    } else if r.phase == Phase.Dead {
         dt_real * 0.5
     } else {
         dt_real
@@ -331,17 +332,17 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
     r.pad = input.held & STICK != 0
     let skip = press & (FIRE | DASH | ENTER) != 0
     let cues: u32 = 0
-    match r.stage {
+    match r.phase {
         .Descend => {
             if r.t > 2.5 + r.iris() || (r.t > 0.6 && skip) || (r.bot.on && r.t > 1.4) {
-                r.stage = .Play
+                r.phase = .Play
                 r.t = 0.0
                 r.fresh = 0.0
             }
             return 0
         }
         .Versus => {
-            if r.t > 2.6 || (r.t > 0.5 && skip) { r.stage = .Play; r.t = 0.0; return ROAR | BATTLE | BOSSES }
+            if r.t > 2.6 || (r.t > 0.5 && skip) { r.phase = .Play; r.t = 0.0; return ROAR | BATTLE | BOSSES }
             return BATTLE | BOSSES
         }
         .Dead | .Won => {}
@@ -350,7 +351,7 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
     // Everything pauses while the picture slides.
     if r.fresh < 0.30 && r.moves > 0 { return r.mood() }
     // Landing after a fall.
-    if r.stage == Stage.Play && r.slid == 9 && r.moves > 0 && r.fresh - dt_real < 0.30 {
+    if r.phase == Phase.Play && r.slid == 9 && r.moves > 0 && r.fresh - dt_real < 0.30 {
         r.shake = std.f32.max(r.shake, 0.6)
         for k in 0..22u64 {
             let (s, c) = std.f32.sin_cos(k.to_f32() * 0.2856)
@@ -369,7 +370,7 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
         now = b.think(r, dt)
         r.bot = move b
     }
-    if r.stage == Stage.Play {
+    if r.phase == Phase.Play {
         cues |= r.steer(dt, now)
         cues |= r.shoot(dt, now)
         if (press | if r.bot.on { now.held } else { 0 }) & USE != 0 { cues |= r.use_tool() }
@@ -382,13 +383,13 @@ pub fn Run.step(mut r: Run, dt_real: f32, input: Input) -> u32 {
         cues |= r.update_monsters(dt)
         cues |= r.fight_boss(dt)
         cues |= r.waves(dt)
-    } else { r.beasts.retain { b => b.hp > 0.0 } }
+    } else { r.monsters.retain { b => b.hp > 0.0 } }
     cues |= r.fly(dt)
     cues |= r.fuses(dt)
     cues |= r.floors_and_skies(dt)
-    if r.stage == Stage.Play { r.robots(dt) }
+    if r.phase == Phase.Play { r.robots(dt) }
     r.fall(dt)
-    if r.stage == Stage.Play {
+    if r.phase == Phase.Play {
         cues |= r.gather(dt)
         cues |= r.tidy()
         cues |= r.leave()
@@ -401,7 +402,7 @@ pub fn Run.iris(r: Run) -> f32 { if r.depth > 0 { 0.4 } else { 0.0 } }
 
 /// The music flags for the current state.
 pub fn Run.mood(r: Run) -> u32 {
-    if r.stage != Stage.Play && r.stage != Stage.Versus { return 0 }
+    if r.phase != Phase.Play && r.phase != Phase.Versus { return 0 }
     let fight = if r.closed() { BATTLE } else { 0 }
     let boss = if r.boss.is_some() { BOSSES } else { 0 }
     let faint = if r.me.hearts == 1 { FAINT } else { 0 }
@@ -541,11 +542,11 @@ pub fn Run.find(mut r: Run, but: Option<u64>) -> Option<u64> {
 
 /// Called when a room is cleared: the doors open, and there may be a reward.
 fn Run.tidy(mut r: Run) -> u32 {
-    if r.beasts.len() < 2 && !r.later.is_empty() {
+    if r.monsters.len() < 2 && !r.later.is_empty() {
         for b in std.mem.replace(mut r.later, []) { r.spawn(b) }
         return 0
     }
-    if !r.closed() || !r.beasts.is_empty() || r.boss.is_some() { return 0 }
+    if !r.closed() || !r.monsters.is_empty() || r.boss.is_some() { return 0 }
     r.floor.chambers[r.room].done = true
     r.darts.retain { d => d.mine }
     r.slow = 0.3
@@ -744,14 +745,14 @@ pub fn Run.enter(mut r: Run, room: u64, w: u64) -> u32 {
         }
     }
     if done { return 0 }
-    if role == Role.Boss { r.before = r.wounds; r.summon_boss(); r.stage = .Versus; r.t = 0.0; return WARN }
+    if role == Role.Boss { r.before = r.wounds; r.summon_boss(); r.phase = .Versus; r.t = 0.0; return WARN }
     let picks = r.floor.chambers[room].picks.clone()
     let first = if picks.len() > 5 { (picks.len() + 1) / 2 } else { picks.len() }
     for i in 0..picks.len() { if i < first { r.spawn(picks[i]) } else { r.later.push(picks[i]) } }
-    if role == Role.Legacy && !r.beasts.is_empty() {
+    if role == Role.Legacy && !r.monsters.is_empty() {
         // One monster gets a crown.
         let big: u64 = 0
-        for i in 0..r.beasts.len() { if r.beasts[i].r > r.beasts[big].r { big = i } }
+        for i in 0..r.monsters.len() { if r.monsters[i].r > r.monsters[big].r { big = i } }
         r.crown(big)
     }
     0
@@ -808,10 +809,10 @@ fn Run.use_tool(mut r: Run) -> u32 {
         .Revert => { r.me.hearts += 1 }
         .Remove => {
             let power = 16.0 + 9.0 * r.depth.to_f32()
-            for i in 0..r.beasts.len() {
-                if r.beasts[i].age >= 0.0 {
-                    r.beasts[i].shield = 0
-                    let _ = r.hit(i, power, r.beasts[i].x, r.beasts[i].y, false)
+            for i in 0..r.monsters.len() {
+                if r.monsters[i].age >= 0.0 {
+                    r.monsters[i].shield = 0
+                    let _ = r.hit(i, power, r.monsters[i].x, r.monsters[i].y, false)
                 }
             }
             if r.boss is .Some(b) { let p = b.heart(); let _ = r.hurt_boss(power * 1.8, p.x, p.y) }
@@ -823,18 +824,18 @@ fn Run.use_tool(mut r: Run) -> u32 {
         .Fork => { r.twin = 12.0 }
         .Blame => { r.blamed = true }
         .Push => {
-            for i in 0..r.beasts.len() {
-                let dx = r.beasts[i].x - r.me.x
-                let dy = r.beasts[i].y - r.me.y
+            for i in 0..r.monsters.len() {
+                let dx = r.monsters[i].x - r.me.x
+                let dy = r.monsters[i].y - r.me.y
                 let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
-                r.beasts[i].vx = dx / d * 900.0
-                r.beasts[i].vy = dy / d * 900.0
+                r.monsters[i].vx = dx / d * 900.0
+                r.monsters[i].vy = dy / d * 900.0
                 let p = r.push_out(
-                    r.beasts[i].x + dx / d * 120.0, r.beasts[i].y + dy / d * 120.0, r.beasts[i].hips(), true
+                    r.monsters[i].x + dx / d * 120.0, r.monsters[i].y + dy / d * 120.0, r.monsters[i].hips(), true
                 )
-                r.beasts[i].x = p.x
-                r.beasts[i].y = p.y
-                r.beasts[i].frozen = 1.4
+                r.monsters[i].x = p.x
+                r.monsters[i].y = p.y
+                r.monsters[i].frozen = 1.4
             }
             for d in mut r.darts {
                 if !d.mine {
@@ -852,24 +853,24 @@ fn Run.use_tool(mut r: Run) -> u32 {
             let to = r.target()
             if to.is_none() {
                 let best: f32 = 1.0e9
-                for i in 0..r.beasts.len() {
-                    let d = std.f32.abs(r.beasts[i].x - r.me.x) + std.f32.abs(r.beasts[i].y - r.me.y)
-                    if r.beasts[i].age >= 0.0 && d < best { best = d; to = .Some(i) }
+                for i in 0..r.monsters.len() {
+                    let d = std.f32.abs(r.monsters[i].x - r.me.x) + std.f32.abs(r.monsters[i].y - r.me.y)
+                    if r.monsters[i].age >= 0.0 && d < best { best = d; to = .Some(i) }
                 }
             }
             if to is .Some(i) {
-                r.beasts[i].shield = 0
-                let power = if r.beasts[i].crown { r.beasts[i].full * 0.5 } else { r.beasts[i].hp + 1.0 }
-                let _ = r.hit(i, power, r.beasts[i].x, r.beasts[i].y, true)
+                r.monsters[i].shield = 0
+                let power = if r.monsters[i].crown { r.monsters[i].full * 0.5 } else { r.monsters[i].hp + 1.0 }
+                let _ = r.hit(i, power, r.monsters[i].x, r.monsters[i].y, true)
             }
             if r.boss is .Some(b) { let p = b.heart(); let _ = r.hurt_boss(34.0 + 20.0 * r.depth.to_f32(), p.x, p.y) }
             r.shake = 0.8
             return CAST | POP
         }
         .Bisect => {
-            for i in 0..r.beasts.len() {
-                if r.beasts[i].age >= 0.0 && r.beasts[i].hp > 0.0 {
-                    let _ = r.hit(i, r.beasts[i].hp * 0.5, r.beasts[i].x, r.beasts[i].y, false)
+            for i in 0..r.monsters.len() {
+                if r.monsters[i].age >= 0.0 && r.monsters[i].hp > 0.0 {
+                    let _ = r.hit(i, r.monsters[i].hp * 0.5, r.monsters[i].x, r.monsters[i].y, false)
                 }
             }
             if r.boss is .Some(b) { let p = b.heart(); let _ = r.hurt_boss(std.f32.min(b.hp * 0.14, 90.0), p.x, p.y) }

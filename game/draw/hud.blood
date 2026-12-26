@@ -12,7 +12,7 @@ fn role_colour(q: Role) -> u32 {
 }
 
 fn Painter.board(mut c: Painter, a: App) {
-    if a.run.stage != Stage.Play { return }
+    if a.run.phase != Phase.Play { return }
     c.life(a.run)
     c.command(a.run)
     c.owned(a.run)
@@ -171,8 +171,8 @@ priv fn Painter.speech(mut c: Painter, a: App) {
     if a.run.boss.is_some() { return }
     if a.run.target() is .Some(i) {
         shout_mid(
-            mut c.page, c.size, SW / 2, SH - 25, clip(a.run.survey.title(a.run.beasts[i].block), 24),
-            a.run.beasts[i].traits.breed.colour()
+            mut c.page, c.size, SW / 2, SH - 25, clip(a.run.survey.title(a.run.monsters[i].block), 24),
+            a.run.monsters[i].traits.kind.colour()
         )
         return
     }

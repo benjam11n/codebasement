@@ -485,7 +485,7 @@ priv fn Floor.people(
     mut dice: Dice
 ) {
     let spent: f32 = 0.0
-    let kinds: Vec<Breed> = []
+    let kinds: Vec<MonsterKind> = []
     // From its own chunk of the file, then what that chunk calls, then the rest of the folder, and repeats if needed.
     for pass in 0..4u64 {
         let pool: Vec<u64> = []
@@ -515,7 +515,7 @@ priv fn Floor.people(
             for i in 0..pool.len() {
                 let q = traits[pool[i]]
                 let same: f32 = 0.0
-                for k in kinds { if k == q.breed { same += 1.0 } }
+                for k in kinds { if k == q.kind { same += 1.0 } }
                 let v = dice.between(0.0, 5.0) - same * 2.6 - if spent + q.cost() > budget + 5.0 { 50.0 } else { 0.0 }
                 if v > top { top = v; best = i }
             }
@@ -523,7 +523,7 @@ priv fn Floor.people(
             if top < -30.0 && !f.chambers[room].picks.is_empty() { break }
             let q = traits[b]
             taken[b] = true
-            kinds.push(q.breed)
+            kinds.push(q.kind)
             spent += q.cost()
             f.chambers[room].picks.push(b)
         }

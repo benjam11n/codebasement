@@ -19,37 +19,36 @@ pub const FUSE: f32 = 7.0
 /// What monster `i` does this frame, for kinds 11 to 20. `me` is the player's position.
 fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
     let cues: u32 = 0
-    let q = r.beasts[i].traits
-    let x = r.beasts[i].x
-    let y = r.beasts[i].y
-    let size = r.beasts[i].r
-    let crown = r.beasts[i].crown
+    let q = r.monsters[i].traits
+    let x = r.monsters[i].x
+    let y = r.monsters[i].y
+    let size = r.monsters[i].r
+    let crown = r.monsters[i].crown
     let dx = me.x - x
     let dy = me.y - y
     let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
-    let block = r.beasts[i].block
+    let block = r.monsters[i].block
     let aimed = std.f32.atan2(dy, dx)
-    let act = r.beasts[i].act
-    let due = r.beasts[i].load <= 0.0
+    let act = r.monsters[i].act
+    let due = r.monsters[i].load <= 0.0
     let ux = dx / d
     let uy = dy / d
     let light = std.f32.clamp(118.0 - size * 1.4, 56.0, 92.0)
-    let wob = 0.4 * std.f32.sin(r.beasts[i].age * 3.0 + block.to_f32())
+    let wob = 0.4 * std.f32.sin(r.monsters[i].age * 3.0 + block.to_f32())
     let want: f32 = if d > 290.0 { 1.0 } else if d < 170.0 { -0.75 } else { 0.0 }
-    let ox = ux * want - uy * r.beasts[i].side * 0.7
-    let oy = uy * want + ux * r.beasts[i].side * 0.7
-    match q.breed {
+    let ox = ux * want - uy * r.monsters[i].side * 0.7
+    let oy = uy * want + ux * r.monsters[i].side * 0.7
+    match q.kind {
         .Logger => {
             // Circles the player and never stops moving.
             let near: f32 = if d > 210.0 { 0.8 } else if d < 110.0 { -0.5 } else { 0.1 }
-            if r.walk(
-                i, ux * near - uy * r.beasts[i].side * 0.9, uy * near + ux * r.beasts[i].side * 0.9, light * 1.25, dt
-            ) && r.dice.roll() < 0.02 {
+            let side = r.monsters[i].side * 0.9
+            if r.walk(i, ux * near - uy * side, uy * near + ux * side, light * 1.25, dt) && r.dice.roll() < 0.02 {
                 r.turn_round(i)
             }
-            r.beasts[i].drip -= dt
-            if r.beasts[i].drip <= 0.0 {
-                r.beasts[i].drip = 0.26
+            r.monsters[i].drip -= dt
+            if r.monsters[i].drip <= 0.0 {
+                r.monsters[i].drip = 0.26
                 if r.pools.len() < 90 {
                     let ch = r.glyph(i)
                     r.pools.push(
@@ -67,11 +66,11 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 if due { return cues | r.go_off(i) }
             }
             _ => {
-                r.beasts[i].drip -= dt
+                r.monsters[i].drip -= dt
                 let _ = r.walk(i, ux - uy * wob, uy + ux * wob, light * 0.9, dt)
-                if r.beasts[i].drip <= 0.0 || d < size + 24.0 {
-                    r.beasts[i].act = .Warn
-                    r.beasts[i].load = 0.8
+                if r.monsters[i].drip <= 0.0 || d < size + 24.0 {
+                    r.monsters[i].act = .Warn
+                    r.monsters[i].load = 0.8
                     cues |= WARN
                 }
             }
@@ -93,14 +92,14 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                             Toss { ax: x, ay: y - size, bx: to.x, by: to.y, t: 0.0, full: 0.88, from: block, ch }
                         )
                     }
-                    r.beasts[i].act = .Rest
-                    r.beasts[i].load = r.dice.between(1.3, 2.1)
+                    r.monsters[i].act = .Rest
+                    r.monsters[i].load = r.dice.between(1.3, 2.1)
                     cues |= WHOOSH
                 }
             }
             _ => {
                 let _ = r.walk(i, ox, oy, light * 0.6, dt)
-                if due { r.beasts[i].act = .Warn; r.beasts[i].load = 0.55; r.turn_round(i) }
+                if due { r.monsters[i].act = .Warn; r.monsters[i].load = 0.55; r.turn_round(i) }
             }
         }
         .Builder => match act {
@@ -108,35 +107,35 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
                 if due {
                     let some: u64 = 0
-                    for b in r.beasts { if b.made_by == r.beasts[i].id { some += 1 } }
-                    if some < 3 && r.beasts[i].count > 0 && r.beasts.len() < 14 {
-                        r.beasts[i].count -= 1
+                    for b in r.monsters { if b.made_by == r.monsters[i].id { some += 1 } }
+                    if some < 3 && r.monsters[i].count > 0 && r.monsters.len() < 14 {
+                        r.monsters[i].count -= 1
                         let p = r.push_out(x + ux * (size + 16.0), y + uy * (size + 16.0), 13.0, true)
                         r.spawn_at(block, p, 2, -0.15)
-                        let k = r.beasts.len() - 1
-                        r.beasts[k].traits.breed = .Grunt
-                        r.beasts[k].r = 15.0
-                        r.beasts[k].hp = 5.0 * DEEPER[r.depth] * r.level.tough()
-                        r.beasts[k].full = r.beasts[k].hp
-                        r.beasts[k].made_by = r.beasts[i].id
-                        r.beasts[k].vx = ux * 160.0
-                        r.beasts[k].vy = uy * 160.0
+                        let k = r.monsters.len() - 1
+                        r.monsters[k].traits.kind = .Grunt
+                        r.monsters[k].r = 15.0
+                        r.monsters[k].hp = 5.0 * DEEPER[r.depth] * r.level.tough()
+                        r.monsters[k].full = r.monsters[k].hp
+                        r.monsters[k].made_by = r.monsters[i].id
+                        r.monsters[k].vx = ux * 160.0
+                        r.monsters[k].vy = uy * 160.0
                         r.spray(p.x, p.y, 16, 170.0, BLUE)
                         cues |= LAND
                     } else { r.fire(x, y, aimed, 140.0, r.glyph(i), block); cues |= SPIT }
-                    r.beasts[i].act = .Rest
-                    r.beasts[i].load = r.dice.between(2.0, 2.8) * if crown { 0.6 } else { 1.0 }
+                    r.monsters[i].act = .Rest
+                    r.monsters[i].load = r.dice.between(2.0, 2.8) * if crown { 0.6 } else { 1.0 }
                 }
             }
             _ => {
                 let _ = r.walk(i, ox, oy, light * 0.35, dt)
-                if due { r.beasts[i].act = .Warn; r.beasts[i].load = 0.6 }
+                if due { r.monsters[i].act = .Warn; r.monsters[i].load = 0.6 }
             }
         }
         // Smaller layers move faster.
         .Nested => {
             let _ = r.walk(
-                i, ux - uy * wob, uy + ux * wob, light * [1.45f32, 1.1, 0.7][std.num.min(r.beasts[i].count, 2)], dt
+                i, ux - uy * wob, uy + ux * wob, light * [1.45f32, 1.1, 0.7][std.num.min(r.monsters[i].count, 2)], dt
             )
         }
         .Switcher => match act {
@@ -145,13 +144,13 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                 if due {
                     if r.me.dash > 0.0 || r.me.safe > 0.0 {
                         // Never with a monster that is vanishing.
-                        r.beasts[i].act = .Dizzy
-                        r.beasts[i].load = 1.4
+                        r.monsters[i].act = .Dizzy
+                        r.monsters[i].load = 1.4
                         r.spray(x, y, 12, 160.0, SNOW)
                         return TINK
                     }
                     let to = r.push_out(x, y, BODY, true)
-                    let p = r.push_out(me.x, me.y, r.beasts[i].hips(), true)
+                    let p = r.push_out(me.x, me.y, r.monsters[i].hips(), true)
                     for u in 0..12u64 {
                         let t = u.to_f32() / 11.0
                         r.sparks.push(
@@ -164,14 +163,14 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                     r.me.x = to.x
                     r.me.y = to.y
                     r.me.safe = 0.35
-                    r.beasts[i].x = p.x
-                    r.beasts[i].y = p.y
-                    r.beasts[i].vx = 0.0
-                    r.beasts[i].vy = 0.0
+                    r.monsters[i].x = p.x
+                    r.monsters[i].y = p.y
+                    r.monsters[i].vx = 0.0
+                    r.monsters[i].vy = 0.0
                     for c in [to, p] { r.puffs.push(Puff { x: c.x, y: c.y, r: 46.0, age: 0.0, colour: STEEL }) }
                     r.flash = std.f32.max(r.flash, 0.25)
-                    r.beasts[i].act = .Go
-                    r.beasts[i].load = 0.5
+                    r.monsters[i].act = .Go
+                    r.monsters[i].load = 0.5
                     return WARP
                 }
             }
@@ -182,49 +181,47 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                     for k in 0..n {
                         r.fire(x, y, aimed + (k.to_f32() - (n - 1).to_f32() * 0.5) * 0.3, 145.0, r.glyph(i), block)
                     }
-                    r.beasts[i].act = .Rest
-                    r.beasts[i].load = r.dice.between(2.0, 3.0)
+                    r.monsters[i].act = .Rest
+                    r.monsters[i].load = r.dice.between(2.0, 3.0)
                     cues |= SPIT
                 }
             }
             .Dizzy => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
-                if due { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(1.6, 2.4) }
+                if due { r.monsters[i].act = .Rest; r.monsters[i].load = r.dice.between(1.6, 2.4) }
             }
             .Rest => {
                 let _ = r.walk(i, ox, oy, light * 0.75, dt)
-                if due && d < 560.0 { r.beasts[i].act = .Warn; r.beasts[i].load = 0.85; cues |= WARN }
+                if due && d < 560.0 { r.monsters[i].act = .Warn; r.monsters[i].load = 0.85; cues |= WARN }
             }
         }
         .Helper => {
             // Heal the most damaged monster.
             let worst: f32 = 0.97
-            let to = r.beasts.len()
+            let to = r.monsters.len()
             let others = false
-            for k in 0..r.beasts.len() {
-                if k == i || r.beasts[k].hp <= 0.0 || r.beasts[k].age < 0.0 { continue }
-                if r.beasts[k].traits.breed == Breed.Helper { continue }
+            for k in 0..r.monsters.len() {
+                if k == i || r.monsters[k].hp <= 0.0 || r.monsters[k].age < 0.0 { continue }
+                if r.monsters[k].traits.kind == MonsterKind.Helper { continue }
                 others = true
-                let (dx, dy) = (r.beasts[k].x - x, r.beasts[k].y - y)
+                let (dx, dy) = (r.monsters[k].x - x, r.monsters[k].y - y)
                 if dx * dx + dy * dy > 330.0 * 330.0 { continue }
-                let left = r.beasts[k].hp / r.beasts[k].full
+                let left = r.monsters[k].hp / r.monsters[k].full
                 if left < worst { worst = left; to = k }
             }
             if !others {
                 let _ = r.walk(i, ux - uy * wob, uy + ux * wob, light * 1.05, dt)
-                r.beasts[i].act = .Rest
+                r.monsters[i].act = .Rest
             } else {
                 let away: f32 = if d < 260.0 { -0.8 } else if d > 380.0 { 0.6 } else { 0.0 }
-                let _ = r.walk(
-                    i, ux * away - uy * r.beasts[i].side * 0.6, uy * away + ux * r.beasts[i].side * 0.6, light * 0.85,
-                    dt
-                )
-                r.beasts[i].act = if to < r.beasts.len() && r.beasts[i].load < 0.5 { .Warn } else { .Rest }
-                if due && to < r.beasts.len() {
-                    r.beasts[to].hp = std.f32.min(
-                        r.beasts[to].hp + r.beasts[to].full * if crown { 0.34 } else { 0.22 }, r.beasts[to].full
+                let side = r.monsters[i].side * 0.6
+                let _ = r.walk(i, ux * away - uy * side, uy * away + ux * side, light * 0.85, dt)
+                r.monsters[i].act = if to < r.monsters.len() && r.monsters[i].load < 0.5 { .Warn } else { .Rest }
+                if due && to < r.monsters.len() {
+                    r.monsters[to].hp = std.f32.min(
+                        r.monsters[to].hp + r.monsters[to].full * if crown { 0.34 } else { 0.22 }, r.monsters[to].full
                     )
-                    let p = Point { x: r.beasts[to].x, y: r.beasts[to].y }
+                    let p = Point { x: r.monsters[to].x, y: r.monsters[to].y }
                     for u in 0..14u64 {
                         let t = u.to_f32() / 13.0
                         r.sparks.push(
@@ -233,8 +230,8 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
                             }
                         )
                     }
-                    r.puffs.push(Puff { x: p.x, y: p.y, r: r.beasts[to].r * 1.3, age: 0.0, colour: MINT })
-                    r.beasts[i].load = 1.7
+                    r.puffs.push(Puff { x: p.x, y: p.y, r: r.monsters[to].r * 1.3, age: 0.0, colour: MINT })
+                    r.monsters[i].load = 1.7
                     cues |= COIN
                 }
             }
@@ -246,12 +243,12 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
             let gx = if v > 20.0 { (r.me.vx - along * ux) / v } else { 0.0 }
             let gy = if v > 20.0 { (r.me.vy - along * uy) / v } else { 0.0 }
             let _ = r.walk(i, gx * 0.9 + ux * 0.35, gy * 0.9 + uy * 0.35, 112.0, dt)
-            r.beasts[i].face = aimed
+            r.monsters[i].face = aimed
             // Only fires when the player does.
             if due && r.me.kick > 0.95 {
                 r.fire(x, y, aimed, 155.0, ';', block)
                 if crown { for k in [-0.3f32, 0.3] { r.fire(x, y, aimed + k, 150.0, ';', block) } }
-                r.beasts[i].load = 1.15
+                r.monsters[i].load = 1.15
                 cues |= SPIT
             }
         }
@@ -259,56 +256,56 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
             .Go => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
                 let pull = std.f32.max((if crown { 215.0 } else { 185.0 }) * (1.0 - d / 700.0), 0.0)
-                if r.me.dash <= 0.0 && r.stage == Stage.Play && d > size {
+                if r.me.dash <= 0.0 && r.phase == Phase.Play && d > size {
                     let p = r.push_out(me.x - ux * pull * dt, me.y - uy * pull * dt, BODY, true)
                     r.me.x = p.x
                     r.me.y = p.y
                 }
-                if due { r.beasts[i].act = .Dizzy; r.beasts[i].load = 1.0 }
+                if due { r.monsters[i].act = .Dizzy; r.monsters[i].load = 1.0 }
             }
             .Warn => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
-                if due { r.beasts[i].act = .Go; r.beasts[i].load = 1.7; cues |= WHOOSH }
+                if due { r.monsters[i].act = .Go; r.monsters[i].load = 1.7; cues |= WHOOSH }
             }
             .Dizzy => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
-                if due { r.beasts[i].act = .Rest; r.beasts[i].load = r.dice.between(1.3, 2.3) }
+                if due { r.monsters[i].act = .Rest; r.monsters[i].load = r.dice.between(1.3, 2.3) }
             }
             .Rest => {
                 let _ = r.walk(i, ux - uy * wob, uy + ux * wob, light * 0.75, dt)
-                if due && d < 480.0 { r.beasts[i].act = .Warn; r.beasts[i].load = 0.5; cues |= WARN }
+                if due && d < 480.0 { r.monsters[i].act = .Warn; r.monsters[i].load = 0.5; cues |= WARN }
             }
         }
         .Regex => match act {
             .Go => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
-                r.beasts[i].drip -= dt
-                if r.beasts[i].drip <= 0.0 {
-                    r.beasts[i].drip = 0.10
-                    r.beasts[i].face += 0.53 * r.beasts[i].side
+                r.monsters[i].drip -= dt
+                if r.monsters[i].drip <= 0.0 {
+                    r.monsters[i].drip = 0.10
+                    r.monsters[i].face += 0.53 * r.monsters[i].side
                     let ch = "^$.*+?[](){}|\\".byte(r.dice.pick(14))
-                    r.fire(x, y, r.beasts[i].face, 122.0, ch, block)
-                    if crown { r.fire(x, y, r.beasts[i].face + 3.14159, 122.0, ch, block) }
+                    r.fire(x, y, r.monsters[i].face, 122.0, ch, block)
+                    if crown { r.fire(x, y, r.monsters[i].face + 3.14159, 122.0, ch, block) }
                     cues |= SPIT
                 }
                 if due {
-                    r.beasts[i].act = .Rest
-                    r.beasts[i].load = r.dice.between(2.0, 2.9)
-                    r.beasts[i].side = -r.beasts[i].side
+                    r.monsters[i].act = .Rest
+                    r.monsters[i].load = r.dice.between(2.0, 2.9)
+                    r.monsters[i].side = -r.monsters[i].side
                 }
             }
             .Warn => {
                 let _ = r.walk(i, 0.0, 0.0, 0.0, dt)
                 if due {
-                    r.beasts[i].act = .Go
-                    r.beasts[i].load = 1.6
-                    r.beasts[i].drip = 0.0
-                    r.beasts[i].face = aimed + 1.6
+                    r.monsters[i].act = .Go
+                    r.monsters[i].load = 1.6
+                    r.monsters[i].drip = 0.0
+                    r.monsters[i].face = aimed + 1.6
                 }
             }
             _ => {
                 let _ = r.walk(i, ox, oy, light * 0.7, dt)
-                if due { r.beasts[i].act = .Warn; r.beasts[i].load = 0.55 }
+                if due { r.monsters[i].act = .Warn; r.monsters[i].load = 0.55 }
             }
         }
         _ => {}
@@ -318,14 +315,14 @@ fn Run.behave_11_to_20(mut r: Run, i: u64, dt: f32, me: Point) -> u32 {
 
 /// The Timer explodes, damaging nearby monsters too, so luring it to them pays off.
 priv fn Run.go_off(mut r: Run, i: u64) -> u32 {
-    let at = Point { x: r.beasts[i].x, y: r.beasts[i].y }
-    let block = r.beasts[i].block
-    r.beasts[i].hp = 0.0
+    let at = Point { x: r.monsters[i].x, y: r.monsters[i].y }
+    let block = r.monsters[i].block
+    r.monsters[i].hp = 0.0
     r.kills += 1
     r.stains.push(at)
     let before = r.wounds
     let cues = r.explode(
-        at.x, at.y, if r.beasts[i].crown { 112.0 } else { 88.0 }, 9.0 + 5.0 * r.depth.to_f32(), "timeout"
+        at.x, at.y, if r.monsters[i].crown { 112.0 } else { 88.0 }, 9.0 + 5.0 * r.depth.to_f32(), "timeout"
     )
     if r.wounds > before { r.blame = block; r.bang = "" }
     cues
@@ -333,19 +330,19 @@ priv fn Run.go_off(mut r: Run, i: u64) -> u32 {
 
 /// Removes one layer. The inner monster is smaller and faster.
 fn Run.unpack(mut r: Run, i: u64) {
-    if r.beasts[i].traits.breed != Breed.Nested || r.beasts[i].count == 0 { return }
-    if r.beasts[i].hp / r.beasts[i].full > r.beasts[i].count.to_f32() / 3.0 { return }
-    r.beasts[i].count -= 1
-    let at = Point { x: r.beasts[i].x, y: r.beasts[i].y }
-    r.puffs.push(Puff { x: at.x, y: at.y, r: r.beasts[i].r * 1.6, age: 0.0, colour: TEAL })
+    if r.monsters[i].traits.kind != MonsterKind.Nested || r.monsters[i].count == 0 { return }
+    if r.monsters[i].hp / r.monsters[i].full > r.monsters[i].count.to_f32() / 3.0 { return }
+    r.monsters[i].count -= 1
+    let at = Point { x: r.monsters[i].x, y: r.monsters[i].y }
+    r.puffs.push(Puff { x: at.x, y: at.y, r: r.monsters[i].r * 1.6, age: 0.0, colour: TEAL })
     r.spray(at.x, at.y, 22, 280.0, TEAL)
-    r.beasts[i].r = std.f32.max(r.beasts[i].r * 0.76, 14.0)
+    r.monsters[i].r = std.f32.max(r.monsters[i].r * 0.76, 14.0)
     let a = r.dice.between(0.0, 1.2)
-    let n: u64 = if r.beasts[i].crown { 8 } else { 5 }
+    let n: u64 = if r.monsters[i].crown { 8 } else { 5 }
     for k in 0..n {
         r.fire(
             at.x, at.y, a + k.to_f32() * 6.2831853 / n.to_f32(), 112.0, "{}"[k % 2..k % 2 + 1].byte(0),
-            r.beasts[i].block
+            r.monsters[i].block
         )
     }
 }
@@ -365,11 +362,11 @@ fn Run.floors_and_skies(mut r: Run, dt: f32) -> u32 {
         if k >= r.pools.len() { break }
         r.pools[k].life -= dt
         if !p.mine { continue }
-        for i in 0..r.beasts.len() {
-            if r.beasts[i].age < 0.0 || r.beasts[i].gone > 0.5 { continue }
-            let reach = r.beasts[i].r + p.r * 0.6
-            if std.f32.abs(r.beasts[i].x - p.x) < reach && std.f32.abs(r.beasts[i].y - p.y) < reach {
-                r.beasts[i].burning = std.f32.max(r.beasts[i].burning, 1.6)
+        for i in 0..r.monsters.len() {
+            if r.monsters[i].age < 0.0 || r.monsters[i].gone > 0.5 { continue }
+            let reach = r.monsters[i].r + p.r * 0.6
+            if std.f32.abs(r.monsters[i].x - p.x) < reach && std.f32.abs(r.monsters[i].y - p.y) < reach {
+                r.monsters[i].burning = std.f32.max(r.monsters[i].burning, 1.6)
             }
         }
         if r.boss is .Some(b) {

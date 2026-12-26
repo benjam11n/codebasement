@@ -13,7 +13,7 @@ pub struct Boss {
     pub form: Form
     pub block: u64
     pub traits: Traits
-    pub script: Script
+    pub source: SourceText
     pub alive: Vec<bool>
     pub left: u64
     pub hp: f32
@@ -78,11 +78,11 @@ pub fn Run.summon_boss(mut r: Run) {
         for c in r.survey.code(block) { text.push(c) }
         text.push('\n')
     }
-    let script = Script.read(text.view_of())
+    let source = SourceText.read(text.view_of())
     let traits = r.traits[block]
     let form = r.form()
     let body = if form == Form.Giant {
-        Body.new(std.num.clamp(script.inks.len(), 1700, 2400))
+        Body.new(std.num.clamp(source.inks.len(), 1700, 2400))
     } else {
         Body { size: 1.0, slots: [], joints: [], sx: [], sy: [], layers: 1 }
     }
@@ -98,10 +98,10 @@ pub fn Run.summon_boss(mut r: Run) {
     }
     let long = 0.9 + 0.2 * std.f32.min(traits.code.lines.to_f32() / 200.0, 1.0)
     let hp = base * long * r.level.tough() * if form == Form.Eye { 0.86 } else { 1.0 }
-    let lines = script.lines.len()
-    let left = script.length
+    let lines = source.lines.len()
+    let left = source.length
     let b = Boss {
-        form, block, traits, script, alive: Vec.filled(lines, true), left, hp, full: hp, x: MID_X, y, deed: .Walk,
+        form, block, traits, source, alive: Vec.filled(lines, true), left, hp, full: hp, x: MID_X, y, deed: .Walk,
         t: 0.0, clock: 0.0, flash: 0.0, gone: 0.0, angry: false,
         mark: Point { x: 0.0, y: 0.0 }, turn: 0.0, last: 9, wait: 1.2, drip: 0.0, marks: 0, body,
         pose: Pose {
@@ -155,14 +155,14 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
         )
     }
     if b.form == Form.Giant { b.measure(x, y) }
-    let goal = (b.script.length.to_f32() * std.f32.max(b.hp / b.full, 0.0)).to_u64()
+    let goal = (b.source.length.to_f32() * std.f32.max(b.hp / b.full, 0.0)).to_u64()
     while b.left > goal {
         let best = b.near.len()
         let d: f32 = 1.0e13
         for i in 0..b.near.len() { if b.alive[i] && b.near[i] < d { d = b.near[i]; best = i } }
         if best == b.near.len() { b.left = goal; break }
         b.alive[best] = false
-        b.left -= std.num.min(b.script.lines[best].weight, b.left)
+        b.left -= std.num.min(b.source.lines[best].weight, b.left)
         r.shed(b, best, x, y)
     }
     let cues = HIT
@@ -184,7 +184,7 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
         b.t = 0.0
         for d in mut r.darts { d.life = 0.0 }
         r.rings = []
-        for e in mut r.beasts { e.hp = 0.0 }
+        for e in mut r.monsters { e.hp = 0.0 }
         r.freeze = 0.2
         r.slow = 0.9
         r.shake = 1.2
@@ -196,10 +196,10 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
 
 /// Throws the characters of a line off the boss, from their place or from the hit point.
 fn Run.shed(mut r: Run, b: Boss, line: u64, x: f32, y: f32) {
-    let l = b.script.lines[line]
+    let l = b.source.lines[line]
     for i in l.from..l.to {
         if r.dice.roll() < 0.35 { continue }
-        let ink = b.script.inks[i]
+        let ink = b.source.inks[i]
         if b.form == Form.Giant {
             let s = i % b.body.slots.len()
             r.letter_at(b.body.sx[s], std.f32.max(b.body.sy[s], MID_Y - 170.0), ink.ch, ink.hue, 150.0)
@@ -223,9 +223,9 @@ pub fn Run.fight_boss(mut r: Run, dt: f32) -> u32 {
 
 /// Boss death: all of its characters fall.
 fn Run.burst(mut r: Run, b: Boss) -> u32 {
-    let n = b.script.inks.len()
+    let n = b.source.inks.len()
     for i in 0..1500u64 {
-        let ink = b.script.inks[i % n]
+        let ink = b.source.inks[i % n]
         let p = match b.form {
             .Giant => Point { x: b.body.sx[i % b.body.slots.len()], y: b.body.sy[i % b.body.slots.len()] }
             .Worm => b.link(i % LINKS)
@@ -242,7 +242,7 @@ fn Run.burst(mut r: Run, b: Boss) -> u32 {
     if r.wounds == r.before { r.flawless = true; r.clean += 1; r.praise = 2.5 }
     r.floor.chambers[r.room].done = true
     // A last shot can land after the player has died.
-    if r.stage == Stage.Dead { return SLAM | FALL }
+    if r.phase == Phase.Dead { return SLAM | FALL }
     if r.depth + 1 < r.floors.len() {
         r.pairs += 1
         let first = r.find(.None)
@@ -256,7 +256,7 @@ fn Run.burst(mut r: Run, b: Boss) -> u32 {
         r.tell("There is a floor below")
         return SLAM | FALL | HEAL
     }
-    r.stage = .Won
+    r.phase = .Won
     r.t = 0.0
     SLAM | FALL | WON
 }

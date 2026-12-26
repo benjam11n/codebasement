@@ -19,7 +19,8 @@ const PLAIN: [Effect; 40] = [
     Effect.Small, Effect.Map, Effect.Glass, Effect.Reap, Effect.Mirror, Effect.Close, Effect.Swift
 ]
 
-pub struct Loot { pub name: str, pub gives: Effect, pub says: str }
+/// An item a run can offer: named after one of the project's packages, or a generic one. `says` is what it does.
+pub struct Item { pub name: str, pub gives: Effect, pub says: str }
 
 /// Packages with their own effect. A name also matches when followed by a dot, dash or slash.
 const KNOWN: [(str, Effect); 156] = [
@@ -165,18 +166,18 @@ pub fn effect_of(name: str) -> Effect {
 }
 
 /// The items a run can offer: for each effect, the project's own packages, or else a generic item.
-pub fn shelf(s: codemap.Survey) -> Vec<Loot> {
-    let out: Vec<Loot> = []
+pub fn shelf(s: codemap.Survey) -> Vec<Item> {
+    let out: Vec<Item> = []
     for name in s.imports() {
         let gives = effect_of(name)
-        out.push(Loot { name: name.clone(), gives, says: gives.says() })
+        out.push(Item { name: name.clone(), gives, says: gives.says() })
     }
     for k in ALWAYS {
         let there = false
         for l in out { if l.gives == k.1 { there = true } }
         // The basic effects can be offered more than once.
         if !there || k.1 is .Strong | .Rapid | .Heart {
-            out.push(Loot { name: k.0.clone(), gives: k.1, says: k.1.says() })
+            out.push(Item { name: k.0.clone(), gives: k.1, says: k.1.says() })
         }
     }
     out
