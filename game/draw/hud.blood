@@ -286,6 +286,7 @@ fn Painter.versus(mut c: Painter, r: Run) {
             }
         }
         .Eye => { stare(mut c.page, c.size, x, 98, 29, look.tx, look.ty, blinks(r.clock, 0.0)) }
+        .Ear => { bat(mut c.page, c.size, x, 112, 21, 0.8 + 0.2 * std.f32.sin(t * 5.0), PEACH, true) }
     }
     let name = halves(r.survey.title(b.block), 20)
     let more = (name.len() - 1).to_i32() * 17
@@ -293,9 +294,15 @@ fn Painter.versus(mut c: Painter, r: Run) {
     let why = match b.form {
         .Giant => "${b.traits.code.lines} lines long",
         .Worm => (if b.traits.code.loops > 1 { "${b.traits.code.loops} loops" } else { "goes in circles" }),
-        .Eye => (if b.traits.code.branches > 1 { "${b.traits.code.branches} ifs" } else { "sees everything" })
+        .Eye => (if b.traits.code.branches > 1 { "${b.traits.code.branches} ifs" } else { "sees everything" }),
+        .Ear => "${b.traits.code.listeners + b.traits.code.handlers} event handlers"
     }
     tell_mid(mut c.page, c.size, x, 166 + more / 2, why, INK)
+    let habits: Vec<str> = []
+    for h in b.habits.all { habits.push(h.word()) }
+    if !habits.is_empty() {
+        mid(mut c.page, c.size, x, 186 + more / 2, "attacks with ${std.text.join(habits, " and ")}", INK)
+    }
     if t > 0.45 { banner(mut c.page, c.size, 194, 74, "VS", SUN, if t < 0.52 { 7 } else { 5 }) }
 }
 

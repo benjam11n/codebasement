@@ -14,13 +14,15 @@ pub struct Bot {
     since: f32
     /// Consecutive checks without movement.
     lazy: u64
+    /// It forgets to hold its fire.
+    deaf: bool
     dice: Dice
 }
 
 pub fn Bot.new() -> Bot {
     Bot {
         on: false, novice: false, held: 0, think: 0.0, miss: Point { x: 0.0, y: 0.0 }, mark: Point { x: 0.0, y: 0.0 },
-        since: 0.0, lazy: 0, dice: Dice.new(77)
+        since: 0.0, lazy: 0, deaf: false, dice: Dice.new(77)
     }
 }
 
@@ -134,6 +136,15 @@ priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
                     if along > 0.0 && off < 46.0 { bad += (46.0 - off) * 7.0 }
                 }
             }
+            .Ear => {
+                let q = std.f32.sqrt((o.x - x) * (o.x - x) + (o.y - y) * (o.y - y))
+                if q < 90.0 { bad += (90.0 - q) * 6.0 }
+                if o.deed == Deed.Rush {
+                    let (s, c) = std.f32.sin_cos(o.heading)
+                    let off = std.f32.abs((x - o.x) * s - (y - o.y) * c)
+                    if (x - o.x) * c + (y - o.y) * s > 0.0 && off < 60.0 { bad += (60.0 - off) * 7.0 }
+                }
+            }
             .Eye => {
                 let dx = x - o.x
                 let dy = y - o.y
@@ -154,6 +165,11 @@ priv fn Run.peril(r: Run, x: f32, y: f32, t: f32) -> f32 {
         }
     }
     bad
+}
+
+/// Whether the boss is listening for this, or about to.
+priv fn Run.heard(r: Run, what: u32) -> bool {
+    if r.boss is .Some(b) { b.deed == Deed.Hear && b.hearing.on & what != 0 } else { false }
 }
 
 /// Whether the player fits at a point.
@@ -249,6 +265,8 @@ pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
         b.think = if !r.closed() { 0.03 } else if b.novice { b.dice.between(0.14, 0.30) } else { 0.07 }
         if b.novice { b.miss = Point { x: b.dice.between(-30.0, 30.0), y: b.dice.between(-30.0, 30.0) } }
         let blind = b.dice.pick(3)
+        let hush = r.heard(ON_MOVE)
+        b.deaf = b.novice && b.dice.roll() < 0.4
         let best: f32 = 1.0e12
         let danger: f32 = 0.0
         for m in MOVES {
@@ -283,11 +301,12 @@ pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
                 }
                 bad += soon * r.peril(x, y, t)
             }
-            let cost = bad + off
+            // Walking is heard.
+            let cost = bad + if hush && m.2 != 0 { 150.0 } else if hush { 0.0 } else { off }
             if cost < best { best = cost; b.held = m.2; danger = bad }
         }
         // Dash when there is no way around.
-        if danger > 420.0 && b.held != 0 { b.held |= DASH }
+        if danger > (if r.heard(ON_DASH) { 1100.0 } else { 420.0 }) && b.held != 0 { b.held |= DASH }
     } else { b.held &= ~DASH }
     // Dash through a shockwave towards its centre. A novice is sometimes late.
     for w in r.rings {
@@ -305,7 +324,7 @@ pub fn Bot.think(mut b: Bot, r: Run, dt: f32) -> Input {
     let held = b.held
     if r.nearest(r.me.x, r.me.y, 2000.0) is .Some(p) {
         aim = Point { x: p.x + b.miss.x, y: p.y + b.miss.y }
-        held |= FIRE
+        if b.deaf || !r.heard(ON_SHOOT) { held |= FIRE }
     }
     // Use the command when it is worth it.
     if r.charge >= r.tool.needs() {

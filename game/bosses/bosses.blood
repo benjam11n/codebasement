@@ -1,12 +1,12 @@
-/// Bosses: the longest function on each floor. Its code decides which of the three forms it takes.
+/// Bosses: the longest function on each floor. Its code decides its form and its habits.
 namespace codebasement
 
 @derive(Copy, Eq)
-pub enum Form { Giant, Worm, Eye }
+pub enum Form { Giant, Worm, Eye, Ear }
 
 @derive(Copy, Eq)
 pub enum Deed {
-    Walk, Raise, Pound, Crouch, Jump, Hurl, Burst, Whirl, Call, Fade, Coil, Rush, Spit, Beams, Blades, Dying
+    Walk, Raise, Pound, Crouch, Jump, Hurl, Burst, Whirl, Call, Fade, Coil, Rush, Spit, Beams, Blades, Hear, Doze, Dying
 }
 
 pub struct Boss {
@@ -48,6 +48,9 @@ pub struct Boss {
     pub reach: f32
     pub spin: f32
     pub grow: f32
+    // Ear state.
+    pub hearing: Hearing
+    pub habits: Habits
 }
 
 /// The point to aim at.
@@ -62,10 +65,18 @@ fn Run.loopy(r: Run, b: u64) -> bool {
     q.code.loops * 4 + q.code.lines / 40 > q.code.waits * 3 + q.code.branches / 2
 }
 
-/// The boss form for a floor. The last floor gets the giant; other floors avoid repeats.
+/// Whether a function has several event handlers.
+fn Run.eared(r: Run, b: u64) -> bool { r.traits[b].code.listeners + r.traits[b].code.handlers > 1 }
+
+/// The boss form for a floor, where `own` is its function and `top` the first floor's. The last floor gets the
+/// giant; other floors avoid repeats.
 fn Run.form_at(r: Run, floor: u64, of: u64, own: u64, top: u64) -> Form {
     if floor + 1 == of { return .Giant }
-    if r.loopy(if floor == 0 { own } else { top }) == (floor == 0) { .Worm } else { .Eye }
+    let one = if floor == 0 { own } else { top }
+    let first = if r.eared(one) { Form.Ear } else if r.loopy(one) { Form.Worm } else { Form.Eye }
+    if floor == 0 { return first }
+    if first == Form.Ear { return if r.loopy(own) { .Worm } else { .Eye } }
+    if r.eared(own) { .Ear } else if first == Form.Worm { .Eye } else { .Worm }
 }
 
 fn Run.form(r: Run) -> Form { r.form_at(r.depth, r.floors.len(), r.floor.boss, r.floors[0].boss) }
@@ -100,6 +111,8 @@ pub fn Run.summon_boss(mut r: Run) {
     let hp = base * long * r.level.tough() * if form == Form.Eye { 0.86 } else { 1.0 }
     let lines = source.lines.len()
     let left = source.length
+    let habits = Habits.none()
+    habits.all = traits.habits(form, if r.depth == 0 && r.floors.len() > 1 { 1 } else { 2 })
     let b = Boss {
         form, block, traits, source, alive: Vec.filled(lines, true), left, hp, full: hp, x: MID_X, y, deed: .Walk,
         t: 0.0, clock: 0.0, flash: 0.0, gone: 0.0, angry: false,
@@ -113,7 +126,7 @@ pub fn Run.summon_boss(mut r: Run) {
             ]
         },
         z: 0.0, side: 0, near: Vec.filled(lines, 0.0f32), trail: [], heading: 0.0, plates: Vec.filled(PLATES, PLATE),
-        reach: 84.0, spin: 0.0, grow: 0.0
+        reach: 84.0, spin: 0.0, grow: 0.0, hearing: Hearing.new(r.dice.pick(3) * 2 + 1), habits: move habits
     }
     if form == Form.Giant { let p = b.pose; b.body.place(p) }
     if form == Form.Worm {
@@ -132,7 +145,8 @@ pub fn Run.boss_hit(mut r: Run, x: f32, y: f32, size: f32) -> Option<bool> {
     let hit: Option<bool> = .None
     if b.deed != Deed.Dying && b.gone < 0.5 {
         hit = match b.form {
-            .Giant => b.touch_giant(x, y, size), .Worm => b.touch_worm(x, y, size), .Eye => b.touch_eye(x, y, size)
+            .Giant => b.touch_giant(x, y, size), .Worm => b.touch_worm(x, y, size), .Eye => b.touch_eye(x, y, size),
+            .Ear => b.touch_ear(x, y, size)
         }
     }
     r.boss = .Some(move b)
@@ -142,8 +156,14 @@ pub fn Run.boss_hit(mut r: Run, x: f32, y: f32, size: f32) -> Option<bool> {
 /// Damages the boss. The nearest lines fall off, so the remaining code matches the remaining health.
 pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
     let .Some(b) = r.boss.take() else { return 0 }
+    if b.habits.shield > 0.0 && b.deed != Deed.Dying {
+        let cues = r.catch_shot(mut b, power, x, y)
+        r.boss = .Some(move b)
+        return cues
+    }
     let before = b.hp
-    b.hp -= power
+    // It is easier to hurt asleep.
+    b.hp -= power * if b.deed == Deed.Doze { 1.5 } else { 1.0 }
     b.flash = 1.0
     r.spray(x, y, 5, 170.0, GOLD)
     if r.pips.len() < 60 {
@@ -185,6 +205,8 @@ pub fn Run.hurt_boss(mut r: Run, power: f32, x: f32, y: f32) -> u32 {
         for d in mut r.darts { d.life = 0.0 }
         r.rings = []
         for e in mut r.monsters { e.hp = 0.0 }
+        r.tosses = []
+        r.floor.chambers[r.room].barrels.retain { q => q.word != TIMEOUT }
         r.freeze = 0.2
         r.slow = 0.9
         r.shake = 1.2
@@ -215,8 +237,10 @@ pub fn Run.fight_boss(mut r: Run, dt: f32) -> u32 {
     b.flash = chase(b.flash, 0.0, 13.0, dt)
     if b.deed == Deed.Dying && b.t > 1.3 { return r.burst(b) }
     let cues = match b.form {
-        .Giant => r.run_giant(mut b, dt), .Worm => r.run_worm(mut b, dt), .Eye => r.run_eye(mut b, dt)
+        .Giant => r.run_giant(mut b, dt), .Worm => r.run_worm(mut b, dt), .Eye => r.run_eye(mut b, dt),
+        .Ear => r.run_ear(mut b, dt)
     }
+    cues |= r.use_habits(mut b, dt)
     r.boss = .Some(move b)
     cues
 }
@@ -229,7 +253,7 @@ fn Run.burst(mut r: Run, b: Boss) -> u32 {
         let p = match b.form {
             .Giant => Point { x: b.body.sx[i % b.body.slots.len()], y: b.body.sy[i % b.body.slots.len()] }
             .Worm => b.link(i % LINKS)
-            .Eye => Point { x: b.x + r.dice.between(-60.0, 60.0), y: b.y + r.dice.between(-60.0, 60.0) }
+            .Eye | .Ear => Point { x: b.x + r.dice.between(-60.0, 60.0), y: b.y + r.dice.between(-60.0, 60.0) }
         }
         r.letter_at(p.x, p.y, ink.ch, ink.hue, 420.0)
     }

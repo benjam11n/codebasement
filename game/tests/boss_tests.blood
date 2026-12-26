@@ -1,0 +1,219 @@
+/// Boss tests: which form and habits a function gets, the ear, and the habits.
+namespace codebasement
+
+/// A run in the first floor's boss room, against a boss made from this code.
+priv fn boss_run(code: codemap.Metrics) -> Run {
+    let r = quiet_run(town())
+    r.traits[r.floor.boss].code = code
+    for k in 0..r.floor.chambers.len() { if r.floor.chambers[k].role == Role.Boss { r.room = k } }
+    r.me.x = MID_X
+    r.me.y = MID_Y + 160.0
+    r.summon_boss()
+    r
+}
+
+/// The metrics of a function that does nothing special.
+priv fn plain_code() -> codemap.Metrics {
+    let s = codemap.Survey.read(std.bytes.of_str("\x01a.ts\nexport function plain(a) {\n  let b = a\n  return b\n}\n"))
+    s.metrics(0)
+}
+
+priv fn go(mut r: Run, frames: u64, held: u32) {
+    for _ in 0..frames {
+        r.me.hearts = r.me.most
+        let _ = r.step(TICK, Input { held, mx: MID_X, my: MID_Y })
+    }
+}
+
+/// Makes the ear listen for this, and waits until it does.
+priv fn listen_for(mut r: Run, what: u32) {
+    if r.boss.take() is .Some(b) {
+        b.deed = .Hear
+        b.t = 0.0
+        b.drip = 99.0
+        b.hearing.on = what
+        r.boss = .Some(move b)
+    }
+    go(mut r, 57, 0)
+    r.darts = []
+}
+
+priv fn deed(r: Run) -> Deed { if r.boss is .Some(b) { b.deed } else { .Dying } }
+
+/// Starts a habit now.
+priv fn use_habit(mut r: Run, h: Habit) {
+    if r.boss.take() is .Some(b) {
+        b.habits.all = [h]
+        b.habits.wait = 0.0
+        b.deed = .Walk
+        b.t = 0.0
+        b.wait = 99.0
+        r.boss = .Some(move b)
+    }
+    go(mut r, 1, 0)
+}
+
+test "event handlers make the ear, loops the worm, and floors don't repeat a form" {
+    let r = quiet_run(town())
+    let q = plain_code()
+    let handlers = q
+    handlers.handlers = 3
+    let loops = q
+    loops.loops = 9
+    for (a, b, first, second) in [
+        (handlers, handlers, Form.Ear, Form.Eye), (handlers, loops, Form.Ear, Form.Worm),
+        (loops, handlers, Form.Worm, Form.Ear), (loops, loops, Form.Worm, Form.Eye), (q, q, Form.Eye, Form.Worm),
+        (q, handlers, Form.Eye, Form.Ear)
+    ] {
+        r.traits[0].code = a
+        r.traits[1].code = b
+        assert r.form_at(0, 3, 0, 0) == first && r.form_at(1, 3, 1, 0) == second && r.form_at(2, 3, 1, 0) == Form.Giant
+    }
+}
+
+test "habits come from what stands out in the code" {
+    let t = Traits { code: plain_code(), kind: .Grunt }
+    assert t.habits(.Giant, 2).is_empty()
+    t.code.waits = 4
+    t.code.tries = 2
+    t.code.throws = 1
+    assert t.habits(.Giant, 2) == [Habit.Catch, .Await]
+    assert t.habits(.Worm, 1) == [Habit.Catch]
+    // The eye has plates already.
+    assert t.habits(.Eye, 2) == [Habit.Await, .Throw]
+}
+
+test "the ear only answers what it listens for" {
+    let code = plain_code()
+    code.handlers = 4
+    for (what, right, wrong) in [(ON_SHOOT, FIRE, DASH | LEFT), (ON_DASH, DASH | LEFT, FIRE), (ON_MOVE, LEFT, FIRE)] {
+        let r = boss_run(code)
+        listen_for(mut r, what)
+        go(mut r, 3, wrong)
+        if r.boss is .Some(b) { assert b.listening() && b.hearing.quiet }
+        assert r.tosses.is_empty()
+        for d in r.darts { assert d.mine }
+        // Rest the dash.
+        go(mut r, 60, 0)
+        go(mut r, 50, right)
+        let answers = r.tosses.len()
+        for d in r.darts { if !d.mine { answers += 1 } }
+        if r.boss is .Some(b) { assert !b.hearing.quiet }
+        assert answers > 0
+    }
+}
+
+test "the ear dozes off when it hears nothing, and is easier to hurt" {
+    let code = plain_code()
+    code.handlers = 4
+    let r = boss_run(code)
+    listen_for(mut r, ON_SHOOT)
+    go(mut r, 235, 0)
+    assert deed(r) == Deed.Doze
+    let before: f32 = if r.boss is .Some(b) { b.hp } else { 0.0 }
+    let _ = r.hurt_boss(10.0, MID_X, MID_Y)
+    if r.boss is .Some(b) { assert std.f32.abs(before - b.hp - 15.0) < 0.1 }
+    // Firing once keeps it awake.
+    r = boss_run(code)
+    listen_for(mut r, ON_SHOOT)
+    go(mut r, 1, FIRE)
+    go(mut r, 235, 0)
+    assert deed(r) == Deed.Walk
+}
+
+test "with monsters around, the ear only listens for dashes" {
+    let code = plain_code()
+    code.handlers = 4
+    let r = boss_run(code)
+    let on: u32 = if r.boss is .Some(b) { b.next_handlers(true) } else { 0 }
+    assert on == ON_DASH
+}
+
+test "try: a shield that breaks, or throws back what it caught" {
+    let r = boss_run(plain_code())
+    use_habit(mut r, .Catch)
+    let full: f32 = if r.boss is .Some(b) { b.hp } else { 0.0 }
+    assert r.hurt_boss(1.0, MID_X, MID_Y) == TINK
+    assert r.hurt_boss(full, MID_X, MID_Y) == BREAK
+    if r.boss is .Some(b) { assert b.hp == full }
+    let _ = r.hurt_boss(1.0, MID_X, MID_Y)
+    if r.boss is .Some(b) { assert b.hp < full }
+    // Not broken in time.
+    r = boss_run(plain_code())
+    use_habit(mut r, .Catch)
+    let _ = r.hurt_boss(1.0, MID_X, MID_Y)
+    let most: u64 = 0
+    for _ in 0..300u64 {
+        go(mut r, 1, 0)
+        let n: u64 = 0
+        for d in r.darts { if d.ch == 'c' { n += 1 } }
+        most = std.num.max(most, n)
+    }
+    assert most > 0
+}
+
+test "timeout, throw and await go off" {
+    let r = boss_run(plain_code())
+    use_habit(mut r, .Bomb)
+    let bombs: u64 = 0
+    for c in r.floor.chambers[r.room].barrels {
+        if c.word == TIMEOUT { bombs += 1; assert c.hp == 0.0 && c.lit < -1.0 }
+    }
+    assert bombs == 1
+    go(mut r, 150, 0)
+    for c in r.floor.chambers[r.room].barrels { assert c.word != TIMEOUT }
+
+    r = boss_run(plain_code())
+    use_habit(mut r, .Throw)
+    assert r.tosses.len() == 3
+    go(mut r, 90, 0)
+    assert r.tosses.is_empty()
+
+    r = boss_run(plain_code())
+    use_habit(mut r, .Await)
+    let held: u64 = 0
+    for d in r.darts { if d.cool > 0.0 { held += 1; assert d.vx == 0.0 && d.vy == 0.0 } }
+    assert held == 4
+    go(mut r, 140, 0)
+    for d in r.darts { assert d.cool <= 0.0 && std.f32.abs(d.vx) + std.f32.abs(d.vy) > 1.0 }
+    // A command that stops their shots stops these too.
+    r = boss_run(plain_code())
+    r.hush = 5.0
+    for h in [Habit.Throw, .Await] { use_habit(mut r, h) }
+    assert r.tosses.is_empty() && r.darts.is_empty()
+}
+
+test "no bombs are left when a boss dies" {
+    let r = boss_run(plain_code())
+    use_habit(mut r, .Bomb)
+    let _ = r.hurt_boss(99999.0, MID_X, MID_Y)
+    for c in r.floor.chambers[r.room].barrels { assert c.word != TIMEOUT }
+}
+
+test "a bot beats every form with every habit, and all of it draws" {
+    let page = Painter.new(480, 270)
+    let out: Vec<u32> = Vec.filled(129600, 0u32)
+    for (listeners, loops) in [(4u64, 0u64), (0, 9), (0, 0)] {
+        for h in [Habit.Catch, .Bomb, .Throw, .Await] {
+            let code = plain_code()
+            code.listeners = listeners
+            code.loops = loops
+            let a = App.new(4)
+            a.told = true
+            a.run = boss_run(code)
+            a.screen = .Play
+            use_habit(mut a.run, h)
+            if a.run.boss.take() is .Some(b) { b.wait = 0.0; a.run.boss = .Some(move b) }
+            a.run.bot.on = true
+            let n: u64 = 0
+            while a.run.boss.is_some() && n < 60 * 120 {
+                a.run.me.hearts = a.run.me.most
+                let _ = a.step(TICK, IDLE)
+                assert a.run.said.len() <= 78
+                if n % 20 == 0 { page.draw(mut a, mut out.items.slice_mut(0, 129600)) }
+                n += 1
+            }
+            assert a.run.boss.is_none()
+        }
+    }
+}

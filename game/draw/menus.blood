@@ -139,6 +139,7 @@ priv fn effigy(mut out: [u32], s: Size, form: Form, x: i32, y: i32, ex: i32, ey:
             }
         }
         .Eye => { bead(mut out, s, x, y, 12, 10, AQUA, 1.0); stare(mut out, s, x, y, 7, ex, ey, shut) }
+        .Ear => { bat(mut out, s, x, y + 4, 9, 0.75 + 0.2 * std.f32.sin(clock * 2.0), PEACH, false) }
     }
 }
 

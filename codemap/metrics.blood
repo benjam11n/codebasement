@@ -16,6 +16,8 @@ pub struct Metrics {
     pub recursions: u64
     /// Event listeners and subscriptions.
     pub listeners: u64
+    /// Names like `onClick` or `handleDrop` in its code.
+    pub handlers: u64
     pub params: u64
     /// Mentions in other code.
     pub uses: u64
@@ -103,8 +105,8 @@ priv fn Survey.nesting(s: Survey, b: u64) -> u64 {
 pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
     let q = Metrics {
         lines: s.blocks[b].lines(), branches: 0, loops: 0, waits: 0, tries: 0, recursions: 0, listeners: 0,
-        params: s.params(b), uses: s.blocks[b].uses, logs: 0, timers: 0, throws: 0, constructions: 0, switches: 0,
-        nesting: s.nesting(b), regexes: 0, getter: false, copied: s.blocks[b].copied, unused: false
+        handlers: 0, params: s.params(b), uses: s.blocks[b].uses, logs: 0, timers: 0, throws: 0, constructions: 0,
+        switches: 0, nesting: s.nesting(b), regexes: 0, getter: false, copied: s.blocks[b].copied, unused: false
     }
     let own = short(s.blocks[b].name)
     let file = s.blocks[b].file
@@ -121,6 +123,7 @@ pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
             q.tries += one_of(w, TRIES)
             q.listeners += one_of(w, LISTENERS)
             q.timers += one_of(w, TIMERS)
+            if handles(w) { q.handlers += 1 }
             if !dotted {
                 q.throws += one_of(w, THROWS)
                 if same(w, "switch") || same(w, "match") { q.switches += 1 }
@@ -150,13 +153,13 @@ pub fn Survey.metrics(s: Survey, b: u64) -> Metrics {
 }
 
 /// Whether a name looks like an event handler, such as `onClick` or `handleDrop`.
-priv fn handles(name: str) -> bool { called(name, ["on", "handle"]) && name.len() > 4 }
+priv fn handles(name: [u8]) -> bool { called(name, ["on", "handle"]) && name.len() > 4 }
 
 /// Whether a name starts with one of these words, followed by another word.
-priv fn called(name: str, words: [str]) -> bool {
+priv fn called(name: [u8], words: [str]) -> bool {
     for k in words {
-        if name.starts_with(k) && name.len() > k.len() {
-            let c = name.byte(k.len())
+        if name.len() > k.len() && same(name[0..k.len()], k) {
+            let c = name[k.len()]
             if (c >= 'A' && c <= 'Z') || c == '_' { return true }
         }
     }

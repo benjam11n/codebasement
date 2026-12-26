@@ -17,7 +17,8 @@ pub enum Role { Start, Fight, Legacy, Treasure, Shop, Secret, Boss }
 @derive(Copy)
 pub struct Rock { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub row: u64 }
 
-/// An explosive word in the code. `word` is its index in `BOOM`, `lit` how long it has been burning.
+/// An explosive word in the code. `word` is its index in `BOOM`, `lit` how long it has been burning: negative
+/// for the bombs of a boss, which take longer.
 @derive(Copy)
 pub struct Barrel { pub x: f32, pub y: f32, pub word: u64, pub hp: f32, pub lit: f32 }
 
@@ -607,10 +608,12 @@ const PLACES: [[str; 9]; 14] = [
 ]
 
 /// Words in code that mark something explosive.
-pub const BOOM: [str; 14] = [
+pub const BOOM: [str; 15] = [
     "TODO", "FIXME", "HACK", "XXX", "any", "unsafe", "throw", "panic", "fail", "raise", "eval", "unwrap", "null",
-    "delete"
+    "delete", "timeout"
 ]
+/// The word of the bombs that bosses throw. Rooms don't have it.
+pub const TIMEOUT: u64 = 14
 
 /// Places rocks from the file's code. More nesting means more obstacles.
 priv fn Floor.furnish(mut f: Floor, s: codemap.Survey, room: u64, mut dice: Dice) {
@@ -632,7 +635,7 @@ priv fn Floor.furnish(mut f: Floor, s: codemap.Survey, room: u64, mut dice: Dice
                 continue
             }
             if t.hue == codemap.Hue.Text || t.hue == codemap.Hue.Mark { continue }
-            for k in 4..BOOM.len() { if codemap.same(l[t.from..t.to], BOOM[k]) { words.push(k) } }
+            for k in 4..TIMEOUT { if codemap.same(l[t.from..t.to], BOOM[k]) { words.push(k) } }
         }
     }
     let nested = if n > 0 { deep.to_f32() / n.to_f32() } else { 0.0 }

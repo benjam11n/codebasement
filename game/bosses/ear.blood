@@ -1,0 +1,250 @@
+/// The ear boss: a blind creature that listens for event handlers. While one is on, it answers what the player does,
+/// so the way through is to hold back. If it hears nothing, it dozes off.
+namespace codebasement
+
+/// What the ear can listen for, as bits.
+pub const ON_SHOOT: u32 = 1
+pub const ON_DASH: u32 = 2
+pub const ON_MOVE: u32 = 4
+
+/// Seconds it pricks up its ears before it starts to listen, and how long it listens.
+const PRICK: f32 = 0.9
+const LISTEN: f32 = 3.8
+const SKULLS: f32 = 42.0
+
+@derive(Copy)
+pub struct Hearing {
+    /// The handlers that are on.
+    pub on: u32
+    /// How much moving has been heard, up to 1.
+    pub noise: f32
+    /// Whether it has heard nothing since it started to listen.
+    pub quiet: bool
+    /// Position of the ears: 1 is straight up, 0 hangs down.
+    pub perk: f32
+    /// Seconds until it can answer another shot.
+    echo: f32
+    /// Shots fired and dashing, a frame ago.
+    fired: u64
+    dashing: bool
+    /// Handlers it has explained.
+    told: u32
+    /// Listens on even turns, and starts with one of those.
+    turn: u64
+}
+
+fn Hearing.new(turn: u64) -> Hearing {
+    Hearing { on: 0, noise: 0.0, quiet: true, perk: 0.4, echo: 0.0, fired: 0, dashing: false, told: 0, turn }
+}
+
+/// Whether it is listening now, not just about to.
+pub fn Boss.listening(b: Boss) -> bool { b.deed == Deed.Hear && b.t > PRICK }
+
+/// Whether this handler is listening now.
+pub fn Boss.hears(b: Boss, what: u32) -> bool { b.listening() && b.hearing.on & what != 0 }
+
+/// The names of the handlers that are on.
+pub fn Boss.handlers(b: Boss) -> Vec<str> {
+    let out: Vec<str> = []
+    if b.deed != Deed.Hear { return out }
+    for (bit, name) in [(ON_SHOOT, "onShoot"), (ON_DASH, "onDash"), (ON_MOVE, "onMove")] {
+        if b.hearing.on & bit != 0 { out.push(name.clone()) }
+    }
+    out
+}
+
+/// The middle of its left (-1) or right (1) ear.
+pub fn Boss.lobe(b: Boss, m: f32) -> Point {
+    let (s, c) = std.f32.sin_cos(mix(1.75, 0.42, b.hearing.perk))
+    Point { x: b.x + m * (18.0 + s * 58.0), y: b.y - 16.0 - c * 58.0 }
+}
+
+fn Boss.touch_ear(b: Boss, x: f32, y: f32, size: f32) -> Option<bool> {
+    let hit = (x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) < (SKULLS + size) * (SKULLS + size)
+    for m in [-1.0f32, 1.0] {
+        let p = b.lobe(m)
+        if (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y) < (24.0 + size) * (24.0 + size) { hit = true }
+    }
+    if hit { .Some(true) } else { .None }
+}
+
+fn Run.run_ear(mut r: Run, mut b: Boss, dt: f32) -> u32 {
+    let cues: u32 = 0
+    let rage = b.rage()
+    let (hw, hh) = r.half()
+    let dx = r.me.x - b.x
+    let dy = r.me.y - b.y
+    let d = std.f32.max(std.f32.sqrt(dx * dx + dy * dy), 1.0)
+    let aimed = std.f32.atan2(dy, dx)
+    let next = b.deed
+    let speed: f32 = 0.0
+    let perk: f32 = 0.45 + 0.1 * std.f32.sin(b.clock * 2.3)
+    match b.deed {
+        .Walk => {
+            speed = mix(62.0, 98.0, rage)
+            b.drip -= dt
+            if b.drip <= 0.0 && b.t > 0.4 {
+                b.drip = mix(1.0, 0.7, rage)
+                for k in [-0.17f32, 0.17] { r.fire(b.x, b.y, aimed + k, 146.0, ')', b.block) }
+                cues |= SPIT
+            }
+            if b.t > b.wait + 0.8 {
+                b.hearing.turn += 1
+                if b.hearing.turn % 2 == 0 {
+                    next = .Hear
+                    b.hearing.on = b.next_handlers(!r.monsters.is_empty())
+                    cues |= WARN
+                } else {
+                    let can: Vec<Deed> = [Deed.Burst, Deed.Rush]
+                    if r.monsters.len() < 2 && b.angry { can.push(Deed.Call) }
+                    next = r.choose(mut b, can)
+                    if next == Deed.Rush { cues |= WARN }
+                }
+            }
+        }
+        .Hear => { perk = 1.0; speed = 24.0; cues |= r.listen(mut b, dt, aimed) }
+        .Doze => { perk = 0.0; if b.t > 2.4 { next = .Walk } }
+        .Burst => {
+            // A screech: rings that can only be dashed through, unless the player is far away.
+            perk = 0.75 + 0.25 * std.f32.sin(b.t * 30.0)
+            let n: f32 = if b.angry { 3.0 } else { 2.0 }
+            if b.t > 0.6 + b.drip * 1.1 && b.drip < n {
+                b.drip += 1.0
+                r.rings.push(Ring { x: b.x, y: b.y, r: 30.0, far: 390.0, speed: 235.0, hit: false })
+                r.shake = std.f32.max(r.shake, 0.5)
+                cues |= ROAR
+            }
+            if b.t > 0.6 + n * 1.1 { next = .Walk }
+        }
+        .Rush => {
+            // Swoops at the player.
+            perk = 0.2
+            if b.t < 0.62 {
+                b.heading = aimed
+                b.y -= 34.0 * dt
+            } else {
+                let (s, c) = std.f32.sin_cos(b.heading)
+                b.x += c * 560.0 * dt
+                b.y += s * 560.0 * dt
+                if b.drip == 0.0 { b.drip = 1.0; cues |= WHOOSH }
+            }
+            if b.t > 1.3 { next = .Walk }
+        }
+        .Call => {
+            perk = 1.0
+            if b.t > 0.5 && b.drip == 0.0 { b.drip = 1.0; cues |= r.help(b.block) }
+            if b.t > 0.9 { next = .Walk }
+        }
+        .Dying => {
+            perk = 0.5 + 0.5 * std.f32.sin(b.t * 40.0)
+            r.shake = std.f32.max(r.shake, 0.35 + b.t * 0.6)
+            b.flash = std.f32.max(b.flash, b.t * 0.7)
+            r.spray(b.x, b.y, 3, 300.0, GOLD)
+        }
+        _ => { next = .Walk }
+    }
+    if b.deed == Deed.Hear && b.t > PRICK + LISTEN { next = if b.hearing.quiet { .Doze } else { .Walk } }
+    if next == Deed.Doze && b.deed != Deed.Doze && b.hearing.told & 8 == 0 {
+        b.hearing.told |= 8
+        r.tell("It heard nothing: it dozes off, and hits hurt it more")
+    }
+    r.next(mut b, next)
+    b.hearing.perk = chase(b.hearing.perk, perk, 9.0, dt)
+    // Flutters around the player at a distance.
+    let want: f32 = if d > 280.0 { 1.0 } else if d < 180.0 { -0.8 } else { 0.0 }
+    let m: f32 = 0.8 * std.f32.sin(b.clock * 0.7)
+    b.x += (dx / d * want - dy / d * m) * speed * dt
+    b.y += (dy / d * want + dx / d * m) * speed * dt + 16.0 * std.f32.cos(b.clock * 3.1) * dt
+    b.x = std.f32.clamp(b.x, MID_X - hw + 90.0, MID_X + hw - 90.0)
+    b.y = std.f32.clamp(b.y, MID_Y - hh + 96.0, MID_Y + hh - 60.0)
+    if b.deed != Deed.Dying && d < SKULLS + 2.0 { cues |= r.harm(b.block, b.x, b.y) }
+    cues
+}
+
+/// One handler at a time, and two once it is angry. While it has help, the player has to be able to shoot and walk.
+fn Boss.next_handlers(b: Boss, helped: bool) -> u32 {
+    if helped { return ON_DASH }
+    let k = (b.hearing.turn / 2) % 3
+    if b.angry {
+        [ON_SHOOT | ON_DASH, ON_DASH | ON_MOVE, ON_SHOOT | ON_MOVE][k]
+    } else {
+        [ON_SHOOT, ON_DASH, ON_MOVE][k]
+    }
+}
+
+/// Listens to the player and answers. Meanwhile, light attacks tempt them to do what it listens for.
+fn Run.listen(mut r: Run, mut b: Boss, dt: f32, aimed: f32) -> u32 {
+    let cues: u32 = 0
+    let on = b.hearing.on
+    if b.t < 0.1 {
+        for (bit, text) in [
+            (ON_SHOOT, "onShoot: it answers every shot. Hold your fire"),
+            (ON_DASH, "onDash: it hits where you land. Walk instead"),
+            (ON_MOVE, "onMove: it hears you walk. Keep still")
+        ] {
+            if on & bit != 0 && b.hearing.told & bit == 0 { b.hearing.told |= bit; r.tell(text) }
+        }
+    }
+    let shot = r.fired > b.hearing.fired
+    let dashed = r.me.dash > 0.0 && !b.hearing.dashing
+    b.hearing.fired = r.fired
+    b.hearing.dashing = r.me.dash > 0.0
+    b.hearing.echo -= dt
+    if !b.listening() {
+        b.hearing.noise = 0.0
+        b.hearing.quiet = true
+        return 0
+    }
+    if r.phase != Phase.Play { return 0 }
+    let heard = false
+    if shot && on & ON_SHOOT != 0 && b.hearing.echo <= 0.0 {
+        // One shot at the player, one at where they are going.
+        b.hearing.echo = 0.24
+        heard = true
+        let far = std.f32.sqrt((r.me.x - b.x) * (r.me.x - b.x) + (r.me.y - b.y) * (r.me.y - b.y)) / 250.0
+        r.fire(b.x, b.y, aimed, 200.0, ';', b.block)
+        r.fire(
+            b.x, b.y, std.f32.atan2(r.me.y + r.me.vy * far - b.y, r.me.x + r.me.vx * far - b.x), 200.0, ';', b.block
+        )
+        cues |= SPIT
+    }
+    if dashed && on & ON_DASH != 0 {
+        heard = true
+        for k in 0..3u64 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 2.0944 + aimed)
+            let far: f32 = if k == 0 { 0.0 } else { 62.0 }
+            let x = r.me.x + r.me.vx * 0.17 + c * far
+            let y = r.me.y + r.me.vy * 0.17 + s * far
+            r.toss(b, x, y, 0.7, "=>;"[k..k + 1].byte(0))
+        }
+        cues |= WHOOSH
+    }
+    if on & ON_MOVE != 0 {
+        let loud = r.me.dash <= 0.0 && std.f32.abs(r.me.vx) + std.f32.abs(r.me.vy) > 60.0
+        b.hearing.noise = std.f32.clamp(b.hearing.noise + (if loud { 1.35 } else { -0.9 }) * dt, 0.0, 1.0)
+        if b.hearing.noise >= 1.0 {
+            b.hearing.noise = 0.45
+            heard = true
+            for k in 0..5u64 { r.fire(b.x, b.y, aimed + (k.to_f32() - 2.0) * 0.2, 185.0, '(', b.block) }
+            cues |= SPIT
+        }
+    }
+    if heard {
+        b.hearing.quiet = false
+        r.puffs.push(Puff { x: r.me.x, y: r.me.y, r: 40.0, age: 0.0, colour: ROSE })
+    }
+    b.drip -= dt
+    if b.drip > 0.0 { return cues }
+    if on & ON_MOVE != 0 {
+        // A small step is enough to get away.
+        b.drip = 1.6
+        r.toss(b, r.me.x, r.me.y, 1.0, '.')
+        return cues | WHOOSH
+    }
+    b.drip = 1.15
+    let n: u64 = if on == ON_SHOOT { 3 } else { 5 }
+    for k in 0..n {
+        r.fire(b.x, b.y, aimed + (k.to_f32() - (n - 1).to_f32() * 0.5) * 0.26, 132.0, ')', b.block)
+    }
+    cues | SPIT
+}

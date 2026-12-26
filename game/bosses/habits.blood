@@ -1,0 +1,143 @@
+/// Habits: extra attacks a boss gets from what stands out in its code, on top of those of its form.
+namespace codebasement
+
+@derive(Copy, Eq)
+pub enum Habit { Catch, Bomb, Throw, Await }
+
+/// How long a boss holds up its `try` shield.
+const CATCHING: f32 = 4.5
+
+pub struct Habits {
+    pub all: Vec<Habit>
+    /// Seconds left of the `try` shield, and the damage it still takes.
+    pub shield: f32
+    pub left: f32
+    /// Shots caught by it.
+    caught: u64
+    wait: f32
+    turn: u64
+}
+
+fn Habits.none() -> Habits { Habits { all: [], shield: 0.0, left: 0.0, caught: 0, wait: 4.0, turn: 0 } }
+
+/// The word in the code that a habit stands for.
+pub fn Habit.word(h: Habit) -> str {
+    match h { .Catch => "try", .Bomb => "timeout", .Throw => "throw", .Await => "await" }
+}
+
+fn Habit.says(h: Habit) -> str {
+    match h {
+        .Catch => "break the shield, or your shots come back", .Bomb => "get away from the bomb",
+        .Throw => "watch where it lands", .Await => "the shots go off one by one"
+    }
+}
+
+/// Up to `most` habits, from what stands out most. The eye already has plates, so it gets no shield.
+pub fn Traits.habits(t: Traits, form: Form, most: u64) -> Vec<Habit> {
+    let q = t.code
+    // Common words count for less.
+    let found = [
+        (q.tries * 3, Habit.Catch), (q.timers * 3, Habit.Bomb), (q.throws * 2, Habit.Throw), (q.waits, Habit.Await)
+    ]
+    let out: Vec<Habit> = []
+    while out.len() < most {
+        let best: u64 = 0
+        let pick = Habit.Catch
+        for (n, h) in found {
+            if n <= best || out.contains(h) || (h == Habit.Catch && form == Form.Eye) { continue }
+            best = n
+            pick = h
+        }
+        if best == 0 { break }
+        out.push(pick)
+    }
+    out
+}
+
+/// Uses its habits in turn, between the attacks of its form.
+fn Run.use_habits(mut r: Run, mut b: Boss, dt: f32) -> u32 {
+    if b.deed == Deed.Dying || b.habits.all.is_empty() { return 0 }
+    if b.habits.shield > 0.0 {
+        b.habits.shield -= dt
+        if b.habits.shield <= 0.0 { return r.throw_back(b) }
+    }
+    b.habits.wait -= dt
+    if b.habits.wait > 0.0 || b.deed != Deed.Walk { return 0 }
+    b.habits.wait = mix(8.0, 6.0, b.rage())
+    let n = b.habits.all.len()
+    let h = b.habits.all[b.habits.turn % n]
+    if b.habits.turn < n { r.tell("${h.word()}: ${h.says()}") }
+    b.habits.turn += 1
+    let from = b.heart()
+    match h {
+        .Catch => {
+            b.habits.shield = CATCHING
+            b.habits.left = b.full * 0.04
+            b.habits.caught = 0
+            CAST
+        }
+        .Bomb => {
+            for k in 0..if b.angry { 2u64 } else { 1 } {
+                let (s, c) = std.f32.sin_cos(r.dice.between(0.0, 6.2831853))
+                let p = r.push_out(r.me.x + c * 70.0, r.me.y + s * 70.0, 20.0, true)
+                r.floor.chambers[r.room].barrels.push(
+                    Barrel { x: p.x, y: p.y, word: TIMEOUT, hp: 0.0, lit: -1.6 - 0.5 * k.to_f32() }
+                )
+                r.spray(p.x, p.y, 16, 170.0, EMBER)
+            }
+            WARN
+        }
+        .Throw => {
+            let a = r.dice.between(0.0, 6.2831853)
+            let n: u64 = if b.angry { 5 } else { 3 }
+            for k in 0..n {
+                let (s, c) = std.f32.sin_cos(a + k.to_f32() * 6.2831853 / (n - 1).to_f32())
+                let far: f32 = if k == 0 { 0.0 } else { 105.0 }
+                r.toss(b, r.me.x + c * far, r.me.y + s * far, 0.95 + 0.12 * k.to_f32(), "throw"[k..k + 1].byte(0))
+            }
+            WHOOSH
+        }
+        .Await => {
+            let n: u64 = if b.angry { 6 } else { 4 }
+            for k in 0..n {
+                let (s, c) = std.f32.sin_cos(b.clock + k.to_f32() * 6.2831853 / n.to_f32())
+                let p = r.push_out(from.x + c * 125.0, from.y + s * 125.0, 12.0, true)
+                r.hold(p, 1.1 + 0.22 * k.to_f32(), "await;;"[k..k + 1].byte(0), b.block)
+            }
+            CAST
+        }
+    }
+}
+
+/// The shield takes a hit. Returns the sound cues.
+fn Run.catch_shot(mut r: Run, mut b: Boss, power: f32, x: f32, y: f32) -> u32 {
+    b.habits.left -= power
+    b.habits.caught += 1
+    r.spray(x, y, 5, 130.0, SHOTS)
+    if b.habits.left > 0.0 { return TINK }
+    b.habits.shield = 0.0
+    let p = b.heart()
+    r.puffs.push(Puff { x: p.x, y: p.y, r: 120.0, age: 0.0, colour: SHOTS })
+    r.spray(p.x, p.y, 40, 320.0, SHOTS)
+    BREAK
+}
+
+/// The shield ran out: everything it caught comes back as a ring.
+fn Run.throw_back(mut r: Run, b: Boss) -> u32 {
+    if b.habits.caught == 0 { return 0 }
+    let n = std.num.clamp(b.habits.caught, 6, 14)
+    let p = b.heart()
+    for i in 0..n {
+        let ch = "catch"[i % 5..i % 5 + 1].byte(0)
+        r.fire(p.x, p.y, i.to_f32() * 6.2831853 / n.to_f32() + 0.2, 125.0, ch, b.block)
+    }
+    SPIT
+}
+
+/// Throws a character in an arc from the boss to a point in the room.
+fn Run.toss(mut r: Run, b: Boss, x: f32, y: f32, full: f32, ch: u8) {
+    if r.hush > 0.0 { return }
+    let from = b.heart()
+    let to = r.push_out(x, y, 10.0, false)
+    r.tosses.push(Toss { ax: from.x, ay: from.y, bx: to.x, by: to.y, t: 0.0, full, from: b.block, ch })
+}

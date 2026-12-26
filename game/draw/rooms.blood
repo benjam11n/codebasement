@@ -388,7 +388,7 @@ fn Painter.rock(mut c: Painter, r: Run, q: Rock) {
 
 /// A barrel, labelled with its word.
 fn Painter.barrel(mut c: Painter, r: Run, b: Barrel) {
-    let hot = b.lit > 0.0 && (b.lit * 24.0).to_u64() % 2 == 0
+    let hot = b.lit != 0.0 && ((b.lit + 9.0) * if b.lit > 0.0 { 24.0 } else { 9.0 }).to_u64() % 2 == 0
     let body = if hot { CREAM } else { RUST }
     let x = pix(b.x)
     let y = pix(b.y)
@@ -405,6 +405,14 @@ fn Painter.barrel(mut c: Painter, r: Run, b: Barrel) {
     } else {
         fill(mut c.sheet, c.size, x, y - 2, 1, 3, SUN, 1.0)
         fill(mut c.sheet, c.size, x, y + 2, 1, 1, SUN, 1.0)
+    }
+    if b.word == TIMEOUT {
+        // A bomb: how far it reaches, and the seconds it has left.
+        hoop(mut c.sheet, c.size, b.x / GRAIN, b.y / GRAIN, 74.0 * 0.8 / GRAIN, 0.8, if hot { SNOW } else { ROSE }, 0.9)
+        let left = std.f32.max((0.5 - b.lit) * 10.0, 0.0).to_u64()
+        shout_mid(mut c.sheet, c.size, x, y - 27, "${left / 10}.${left % 10}", SUN)
+        c.light.pool(x.to_f32(), y.to_f32(), 26.0, EMBER, 0.5)
+        return
     }
     let near = std.f32.abs(r.me.x - b.x) < 120.0 && std.f32.abs(r.me.y - b.y) < 100.0
     if near || b.lit > 0.0 {

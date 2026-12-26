@@ -915,3 +915,90 @@ fn Painter.eye(mut c: Painter, r: Run, b: Boss) {
         }
     } }
 }
+
+/// The ear creature: closed eyes and two large ears, from hanging down (`perk` 0) to straight up (1).
+pub fn bat(mut out: [u32], s: Size, x: i32, y: i32, r: i32, perk: f32, own: u32, open: bool) {
+    let k = r.to_f32()
+    let (sin, cos) = std.f32.sin_cos(mix(1.75, 0.42, perk))
+    for m in [-1.0f32, 1.0] {
+        let root = Point { x: x.to_f32() + m * k * 0.5, y: y.to_f32() - k * 0.4 }
+        let tip = Point { x: root.x + m * sin * k * 1.9, y: root.y - cos * k * 1.9 }
+        let mid = Point { x: mix(root.x, tip.x, 0.6), y: mix(root.y, tip.y, 0.6) }
+        for (more, c) in [(1.5f32, INK), (0.0, own), (-k * 0.26, WINE)] {
+            rod(mut out, s, root, mid, k * 0.34 + more, k * 0.62 + more, c, c)
+            rod(mut out, s, mid, tip, k * 0.62 + more, std.f32.max(k * 0.3 + more, 0.6), c, c)
+        }
+    }
+    bead(mut out, s, x, y, r, r * 9 / 10, own, 1.0)
+    for m in [-1i32, 1] { smirk(mut out, s, x + m * r * 45 / 100, y - r * 15 / 100, std.num.max(r * 26 / 100, 2)) }
+    let nose = std.num.max(r / 6, 1)
+    fill(mut out, s, x - nose, y + r * 15 / 100, nose * 2 + 1, nose + 1, WINE, 1.0)
+    if open {
+        grin(mut out, s, x, y + r * 45 / 100, r * 45 / 100, std.num.max(r * 35 / 100, 2))
+    } else {
+        fill(mut out, s, x - r / 5, y + r * 55 / 100, r / 5 * 2 + 1, 1, INK, 1.0)
+    }
+}
+
+/// The ear boss. Sound flows into its ears while it listens.
+fn Painter.ear(mut c: Painter, r: Run, b: Boss) {
+    let own = if b.flash > 0.35 { SNOW } else { blend(PEACH, FLAME, if b.rage() > 0.5 { 0.6 } else { 0.0 }) }
+    c.shadow(b.x, b.y + 62.0, 50.0)
+    let x = pix(b.x)
+    let y = pix(b.y)
+    bat(mut c.sheet, c.size, x, y, 14, b.hearing.perk, own, b.deed is .Burst | .Rush | .Call | .Dying)
+    for m in [-1.0f32, 1.0] {
+        // Lines of code as veins.
+        let p = b.lobe(m)
+        for i in 0..14i32 {
+            let it = b.source.inks[(i * 13 + if m > 0.0 { 5 } else { 0 }).to_u64() % b.source.inks.len()]
+            if it.ch == ' ' || !b.alive[it.line.to_u64()] { continue }
+            fill(mut c.sheet, c.size, pix(p.x) + i % 3 * 3 - 3, pix(p.y) + i / 3 * 3 - 6, 2, 1, ROSE, 1.0)
+        }
+        if b.deed == Deed.Hear {
+            let hot = b.listening()
+            for i in 0..3u64 {
+                let u = 1.0 - std.f32.fract(b.t * 1.1 + i.to_f32() / 3.0)
+                hoop(
+                    mut c.sheet, c.size, p.x / GRAIN, p.y / GRAIN, 6.0 + 26.0 * u, 0.6, if hot { ROSE } else { SUN },
+                    (1.0 - u) * 0.9
+                )
+            }
+        }
+    }
+    c.light.pool(x.to_f32(), y.to_f32(), 34.0, own, 0.2)
+}
+
+/// The boss's `try` shield.
+fn Painter.boss_shield(mut c: Painter, r: Run, b: Boss) {
+    if b.habits.shield <= 0.0 || b.deed == Deed.Dying { return }
+    let p = b.heart()
+    let size: f32 = match b.form { .Giant => 62.0, .Worm => 17.0, _ => 40.0 }
+    let worn = std.f32.clamp(b.habits.left / (b.full * 0.04), 0.0, 1.0)
+    // It blinks before it runs out.
+    if b.habits.shield < 1.0 && std.f32.fract(r.clock * 7.0) < 0.4 { return }
+    hoop(mut c.sheet, c.size, p.x / GRAIN, p.y / GRAIN, size, 1.2, AQUA, 0.35 + 0.65 * worn)
+    hoop(mut c.sheet, c.size, p.x / GRAIN, p.y / GRAIN, size - 3.0, 0.6, SNOW, 0.6 * worn)
+}
+
+/// Names of what the boss is doing: `try`, or the handlers that are on.
+fn Painter.boss_words(mut c: Painter, b: Boss) {
+    if b.deed == Deed.Dying { return }
+    let p = b.heart()
+    let x = pix(p.x)
+    let y = pix(p.y)
+    let caught = b.habits.shield > 0.0
+    if caught { shout_mid(mut c.sheet, c.size, x, y + 20, "try", AQUA) }
+    let words = b.handlers()
+    // Below it when it is too close to the messages at the top.
+    let top = if y < 128 { y + if caught { 38 } else { 20 } } else { y - 40 - words.len().to_i32() * 18 }
+    for i in 0..words.len() {
+        seal_mid(mut c.sheet, c.size, x, top + i.to_i32() * 18, words[i], INK, if b.listening() { ROSE } else { SUN })
+    }
+    if b.deed == Deed.Doze {
+        for i in 0..3i32 {
+            let u = std.f32.fract(b.t * 0.6 + i.to_f32() / 3.0)
+            inked(mut c.sheet, c.size, x + 14 + (u * 14.0).to_i32(), y - 14 - (u * 26.0).to_i32(), 'z', SNOW, 1)
+        }
+    }
+}

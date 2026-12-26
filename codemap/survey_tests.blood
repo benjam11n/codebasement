@@ -115,3 +115,9 @@ test "non-ASCII function names" {
     assert names.len() == 3 && names[0] == "größe" && names[1] == "日本語" && names[2] == "путь"
     assert s.blocks[1].uses == 1
 }
+
+test "counts event handler names, but not words that only start like one" {
+    let t = "export function Form() {\n  return <a onClick={only} onDrop={handleDrop} once={one} />\n}\n"
+    let s = read([("a.tsx", t)])
+    assert s.metrics(named(s, "Form")).handlers == 3
+}
